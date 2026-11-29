@@ -201,6 +201,61 @@ func (repo ContributorRepo) UpdateProfileContributor(ctx context.Context, contri
 	return &updated, nil
 }
 
+func (repo ContributorRepo) UpdateContributorProfileFields(
+	ctx context.Context,
+	contri contributor.Contributor,
+) (*contributor.Contributor, error) {
+	const query = `
+		UPDATE contributors
+		SET github_id = $1,
+		    github_username = $2,
+		    display_name = $3,
+		    profile_image = $4,
+		    bio = $5,
+		    privacy_mode = $6,
+		    updated_at = NOW()
+		WHERE id = $7
+		RETURNING id, github_id, github_username, display_name,
+		          profile_image, bio, privacy_mode, email, created_at, updated_at
+	`
+
+	var updated contributor.Contributor
+	var githubID sql.NullInt64
+
+	err := repo.PostgresSQL.Pool.QueryRow(ctx, query,
+		nullInt64(contri.GitHubID),
+		contri.GitHubUsername,
+		contri.DisplayName,
+		contri.ProfileImage,
+		contri.Bio,
+		contri.PrivacyMode,
+		contri.ID,
+	).Scan(
+		&updated.ID,
+		&githubID,
+		&updated.GitHubUsername,
+		&updated.DisplayName,
+		&updated.ProfileImage,
+		&updated.Bio,
+		&updated.PrivacyMode,
+		&updated.Email,
+		&updated.CreatedAt,
+		&updated.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("no contributor found with id %d", contri.ID)
+		}
+		return nil, fmt.Errorf("failed to update contributor profile: %w", err)
+	}
+
+	if githubID.Valid {
+		updated.GitHubID = githubID.Int64
+	}
+
+	return &updated, nil
+}
+
 func (repo ContributorRepo) UpdatePassword(ctx context.Context, id types.ID, hashedPassword string) error {
 	commandTag, err := repo.PostgresSQL.Pool.Exec(ctx,
 		"UPDATE contributors SET password=$1, updated_at=NOW() WHERE id=$2",
