@@ -49,8 +49,7 @@ ci: check-all test-integration
 	echo "Validating protobuf files..."
 	@make proto-lint && make proto-breaking
 	echo "Running vulnerability checks..."
-	# TODO: uncomment and remove the TODO after vuln fixes land.
-# 	govulncheck ./...
+	govulncheck ./...
 	echo "Running gitleaks checks..."
 	gitleaks detect --verbose --redact
 
@@ -79,13 +78,13 @@ lint:
 	golangci-lint run
 
 install-linter:
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	GOTOOLCHAIN=go$(DEFAULT_GO_VERSION) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 install-govulncheck:
-	go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+	GOTOOLCHAIN=go$(DEFAULT_GO_VERSION) go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 
 install-gitleaks:
-	go install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
+	GOTOOLCHAIN=go$(DEFAULT_GO_VERSION) go install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
 
 
 # ====================================================================================
