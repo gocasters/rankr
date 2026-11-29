@@ -9,7 +9,7 @@ on:
 env:
   BUF_VERSION: ${{ vars.BUF_VERSION || 'v1.56.0' }}
   GITLEAKS_VERSION: ${{ vars.GITLEAKS_VERSION || 'v8.30.1' }}
-  GOVULNCHECK_VERSION: ${{ vars.GOVULNCHECK_VERSION || 'v1.1.4' }}
+  GOVULNCHECK_VERSION: ${{ vars.GOVULNCHECK_VERSION || 'v1.10.0' }}
   GOLANGCI_LINT_VERSION: ${{ vars.GOLANGCI_LINT_VERSION || 'v2.4.0' }}
 
 jobs:
@@ -22,6 +22,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -39,7 +40,8 @@ jobs:
         id: cache-go-tools
         with:
           path: ~/go/bin
-          key: ${{ runner.os }}-${{ env.GOLANGCI_LINT_VERSION }}-${{ env.GITLEAKS_VERSION }}-${{ env.GOVULNCHECK_VERSION }}
+          key: ${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-${{ env.GOLANGCI_LINT_VERSION }}-${{ env.GITLEAKS_VERSION }}-${{ env.GOVULNCHECK_VERSION }}
+
 
       - name: Installing CI check dependencies
         run: |

@@ -8,7 +8,7 @@ map, ports, data stores, event flow, and authentication flow.
 ---
 ## 🚀 Quick Start
 
-**Prerequisites:** Go 1.25.3+, Docker (running), Make, Git.
+**Prerequisites:** Go 1.26.11+, Docker (running), Make, Git.
 
 ```bash
 # 1. Clone and enter the repo
@@ -91,10 +91,10 @@ make check
 
 ## 📋 Development Setup
 
-ASDF is **optional**. Any way of installing Go 1.25.3+ works. Use ASDF if you want the exact versions in `.tool-versions`.
+ASDF is **optional**. Any way of installing Go 1.26.11+ works. Use ASDF if you want the exact versions in `.tool-versions`.
 
 ### Prerequisites
-- **Go 1.25.3+** (via ASDF, Homebrew, or go.dev)
+- **Go 1.26.11+** (via ASDF, Homebrew, or go.dev)
 - **Git**
 - **Docker** (for local development)
 
