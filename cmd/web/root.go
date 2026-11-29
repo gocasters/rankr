@@ -1,21 +1,27 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/gocasters/rankr/adapter/leaderboardstat"
+	"github.com/gocasters/rankr/pkg/httpserver"
 	"github.com/gocasters/rankr/pkg/path"
 	"github.com/spf13/cobra"
 )
 
-func newRootCommand() *cobra.Command {
+func newRootCommand(startServer func(context.Context, *httpserver.Server) error) *cobra.Command {
 	root := &cobra.Command{
 		Use: "web",
 	}
 
 	preview := root.PersistentFlags().Bool(
 		"preview", false, "Enable a local preview with sample data",
+	)
+	leaderboard := root.PersistentFlags().Bool(
+		"leaderboard", false, "Enable the API-backed leaderboard page",
 	)
 
 	root.AddCommand(&cobra.Command{
@@ -41,9 +47,38 @@ func newRootCommand() *cobra.Command {
 				return err
 			}
 
+			// The CLI switches still opt into local use when web.enabled is unset.
+			webEnabled := *preview || *leaderboard
+			if cfg.Web.Enabled != nil {
+				webEnabled = *cfg.Web.Enabled
+			}
+			if !webEnabled {
+				return nil
+			}
+
+			leaderboardEnabled := cfg.Web.Leaderboard
+			if cmd.Flags().Changed("leaderboard") {
+				leaderboardEnabled = *leaderboard
+			}
+
 			if *preview {
 				cfg.HTTPServer.PublicPaths = append(
 					cfg.HTTPServer.PublicPaths, "/preview",
+				)
+			}
+
+			var client *leaderboardstat.HTTPClient
+			if leaderboardEnabled {
+				client, err = leaderboardstat.NewHTTPClient(
+					cfg.LeaderboardAPI.BaseURL,
+					cfg.LeaderboardAPI.Timeout,
+				)
+				if err != nil {
+					return fmt.Errorf("web: create leaderboard client: %w", err)
+				}
+
+				cfg.HTTPServer.PublicPaths = append(
+					cfg.HTTPServer.PublicPaths, "/leaderboard",
 				)
 			}
 
@@ -53,8 +88,11 @@ func newRootCommand() *cobra.Command {
 			}
 
 			registerLeaderboardPreview(server.GetRouter(), *preview)
+			registerLeaderboard(
+				server.GetRouter(), client, leaderboardEnabled,
+			)
 
-			return serve(cmd.Context(), server)
+			return startServer(cmd.Context(), server)
 		},
 	})
 

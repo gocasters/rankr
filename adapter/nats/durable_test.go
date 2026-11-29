@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/nats-io/nats-server/v2/server"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/require"
@@ -45,9 +46,17 @@ func testDurableShutdown(t *testing.T, stream string) {
 	cfg := validConfig
 	cfg.URL = srv.ClientURL()
 	cfg.UseJetStream = true
+	cfg.DurableSubject = subject
+	cfg.AckWaitTimeout = time.Second
 	cfg.DeliverPolicy = "new"
+	if stream != subject {
+		historical, err := js.GetMsg(stream, 1)
+		require.NoError(t, err)
+		cfg.DeliverPolicy = "by_start_time"
+		cfg.DeliverStartTime = historical.Time.Add(time.Nanosecond).Format(time.RFC3339Nano)
+	}
 
-	run := func(payload string, publish bool, sequence uint64) *natsgo.ConsumerInfo {
+	run := func(payload string, publish bool, sequence uint64, redeliver bool) *natsgo.ConsumerInfo {
 		t.Helper()
 		adapter, err := New(t.Context(), cfg, nil)
 		require.NoError(t, err)
@@ -59,14 +68,11 @@ func testDurableShutdown(t *testing.T, stream string) {
 			require.NoError(t, err)
 		}
 
-		select {
-		case msg := <-messages:
-			require.NotNil(t, msg)
-			require.Equal(t, payload, string(msg.Payload))
-			require.True(t, msg.Ack())
-		case <-time.After(5 * time.Second):
-			t.Fatalf("timed out waiting for %q", payload)
+		msg := receiveRawEvent(t, messages, payload)
+		if redeliver {
+			msg = receiveRawEvent(t, messages, payload)
 		}
+		require.True(t, msg.Ack())
 		require.Eventually(t, func() bool {
 			info, err := js.ConsumerInfo(stream, cfg.DurableName)
 			return err == nil && info.AckFloor.Stream == sequence && info.NumAckPending == 0
@@ -77,12 +83,37 @@ func testDurableShutdown(t *testing.T, stream string) {
 		return info
 	}
 
-	first := run("first event", true, 2)
+	first := run("first event", true, 2, false)
 	require.Equal(t, uint64(2), first.AckFloor.Stream)
 	_, err = js.Publish(subject, []byte("event during downtime"))
 	require.NoError(t, err)
 	cfg.DeliverPolicy = "all"
-	second := run("event during downtime", false, 3)
+	second := run("event during downtime", false, 3, false)
 	require.Equal(t, first.Created, second.Created)
+	require.Equal(t, first.Config.DeliverPolicy, second.Config.DeliverPolicy)
 	require.Equal(t, uint64(3), second.AckFloor.Stream)
+	if stream != subject {
+		// The subscriber times out before the broker ACK deadline. Returning
+		// from the handler without an ACK must leave the message pending.
+		cfg.AckWaitTimeout = 250 * time.Millisecond
+		run("unacknowledged event", true, 4, true)
+	}
+
+	info, err := js.StreamInfo(stream)
+	require.NoError(t, err)
+	require.EqualValues(t, 256<<10, info.Config.MaxBytes)
+	require.Equal(t, natsgo.FileStorage, info.Config.Storage)
+}
+
+func receiveRawEvent(t *testing.T, messages <-chan *message.Message, payload string) *message.Message {
+	t.Helper()
+	select {
+	case msg := <-messages:
+		require.NotNil(t, msg)
+		require.Equal(t, payload, string(msg.Payload))
+		return msg
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for %q", payload)
+		return nil
+	}
 }

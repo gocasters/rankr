@@ -63,9 +63,7 @@ watermill_nats:
   max_pings_out: 1
 
   use_jetstream: true
-  deliver_policy: "by_start_time"
-  # TODO: Set shortly before deploy to an RFC3339 time within the 24h idempotency window.
-  deliver_start_time: "YYYY-MM-DDTHH:MM:SSZ"
+  deliver_policy: "new"
 
 logger:
   level: "info" # Can be `debug`, `info`, `warn`, `error`
@@ -77,7 +75,7 @@ logger:
 
 raw_event_consumer:
   processed_key_ttl: 24h
-  lock_key_ttl: 5m
+  lock_key_ttl: 30s
   prefix_processed_key: "processed_events"
   prefix_lock_key: "lock"
 

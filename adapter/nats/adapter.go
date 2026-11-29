@@ -12,75 +12,28 @@ import (
 	natsgo "github.com/nats-io/nats.go"
 )
 
-const (
-	nakRedeliveryDelay = 5 * time.Second
-	nakMaxRedeliveries = 10
-	deliverPolicyAll   = "all"
-	deliverPolicyNew   = "new"
-	deliverPolicyStart = "by_start_time"
-)
+const nakRedeliveryDelay = 5 * time.Second
 
 // Config represents NATS configuration
 type Config struct {
-	URL              string        `koanf:"url"`
-	ClusterID        string        `koanf:"cluster_id"`
-	ClientID         string        `koanf:"client_id"`
-	DurableName      string        `koanf:"durable_name"`
-	QueueGroup       string        `koanf:"queue_group"`
-	AckWaitTimeout   time.Duration `koanf:"ack_wait_timeout"`
-	MaxInflight      int           `koanf:"max_inflight"`
-	ConnectTimeout   time.Duration `koanf:"connect_timeout"`
-	ReconnectWait    time.Duration `koanf:"reconnect_wait"`
-	MaxReconnects    int           `koanf:"max_reconnects"`
-	PingInterval     time.Duration `koanf:"ping_interval"`
-	MaxPingsOut      int           `koanf:"max_pings_out"`
-	AllowReconnect   bool          `koanf:"allow_reconnect"`
-	UseJetStream     bool          `koanf:"use_jetstream"`
-	DeliverPolicy    string        `koanf:"deliver_policy"`
-	DeliverStartTime time.Time     `koanf:"deliver_start_time"`
-}
-
-type jetStreamConsumerOptions struct {
-	durableName      string
-	deliverPolicy    natsgo.DeliverPolicy
-	deliverStartTime *time.Time
-	maxDeliver       int
-}
-
-func newJetStreamConsumerOptions(config Config) jetStreamConsumerOptions {
-	options := jetStreamConsumerOptions{
-		durableName:   config.DurableName,
-		deliverPolicy: natsgo.DeliverAllPolicy,
-		maxDeliver:    nakMaxRedeliveries,
-	}
-
-	switch config.DeliverPolicy {
-	case deliverPolicyNew:
-		options.deliverPolicy = natsgo.DeliverNewPolicy
-	case deliverPolicyStart:
-		options.deliverPolicy = natsgo.DeliverByStartTimePolicy
-		options.deliverStartTime = &config.DeliverStartTime
-	}
-
-	return options
-}
-
-func (o jetStreamConsumerOptions) subOpts(ackWait time.Duration) []natsgo.SubOpt {
-	deliverOption := natsgo.DeliverAll()
-	switch o.deliverPolicy {
-	case natsgo.DeliverNewPolicy:
-		deliverOption = natsgo.DeliverNew()
-	case natsgo.DeliverByStartTimePolicy:
-		deliverOption = natsgo.StartTime(*o.deliverStartTime)
-	}
-
-	return []natsgo.SubOpt{
-		natsgo.Durable(o.durableName),
-		deliverOption,
-		natsgo.AckExplicit(),
-		natsgo.AckWait(ackWait),
-		natsgo.MaxDeliver(o.maxDeliver),
-	}
+	URL            string        `koanf:"url"`
+	ClusterID      string        `koanf:"cluster_id"`
+	ClientID       string        `koanf:"client_id"`
+	DurableName    string        `koanf:"durable_name"`
+	QueueGroup     string        `koanf:"queue_group"`
+	AckWaitTimeout time.Duration `koanf:"ack_wait_timeout"`
+	MaxInflight    int           `koanf:"max_inflight"`
+	ConnectTimeout time.Duration `koanf:"connect_timeout"`
+	ReconnectWait  time.Duration `koanf:"reconnect_wait"`
+	MaxReconnects  int           `koanf:"max_reconnects"`
+	PingInterval   time.Duration `koanf:"ping_interval"`
+	MaxPingsOut    int           `koanf:"max_pings_out"`
+	AllowReconnect bool          `koanf:"allow_reconnect"`
+	UseJetStream   bool          `koanf:"use_jetstream"`
+	// DurableSubject is the single subject whose consumer JetStream should retain.
+	DurableSubject   string `koanf:"-"`
+	DeliverPolicy    string `koanf:"deliver_policy"`
+	DeliverStartTime string `koanf:"deliver_start_time"`
 }
 
 // Validate validates the NATS configuration
@@ -89,6 +42,10 @@ func (c Config) Validate() map[string]error {
 
 	if strings.TrimSpace(c.URL) == "" {
 		errs["url"] = fmt.Errorf("NATS URL cannot be empty")
+	}
+
+	if c.UseJetStream && c.DurableSubject != "" && strings.TrimSpace(c.DurableName) == "" {
+		errs["durable_name"] = fmt.Errorf("durable name is required for a bound JetStream consumer")
 	}
 
 	if strings.TrimSpace(c.ClientID) == "" {
@@ -119,16 +76,6 @@ func (c Config) Validate() map[string]error {
 		errs["max_pings_out"] = fmt.Errorf("max pings out must be positive, got: %d", c.MaxPingsOut)
 	}
 
-	switch c.DeliverPolicy {
-	case "", deliverPolicyAll, deliverPolicyNew:
-	case deliverPolicyStart:
-		if c.DeliverStartTime.IsZero() {
-			errs["deliver_start_time"] = fmt.Errorf("deliver start time is required for %q policy", deliverPolicyStart)
-		}
-	default:
-		errs["deliver_policy"] = fmt.Errorf("deliver policy must be one of %q, %q, or %q, got: %q", deliverPolicyAll, deliverPolicyNew, deliverPolicyStart, c.DeliverPolicy)
-	}
-
 	return errs
 }
 
@@ -157,9 +104,6 @@ func (c *Config) SetDefaults() {
 	}
 	if c.MaxPingsOut == 0 {
 		c.MaxPingsOut = 2
-	}
-	if c.DeliverPolicy == "" {
-		c.DeliverPolicy = deliverPolicyAll
 	}
 	c.AllowReconnect = true // default to true
 }
@@ -193,7 +137,7 @@ func newSubscriberConfig(config Config, opts []natsgo.Option, unmarshaler nats.U
 		NatsOptions:    opts,
 		Unmarshaler:    unmarshaler,
 		AckWaitTimeout: config.AckWaitTimeout,
-		NakDelay:       nats.NewMaxRetryDelay(nakRedeliveryDelay, nakMaxRedeliveries),
+		NakDelay:       nats.NewStaticDelay(nakRedeliveryDelay),
 	}
 }
 
@@ -241,14 +185,30 @@ func New(ctx context.Context, config Config, logger watermill.LoggerAdapter) (ad
 	marshaler := &nats.NATSMarshaler{}
 
 	if config.UseJetStream {
-		consumerOptions := newJetStreamConsumerOptions(config)
-
+		subscriberConfig := newSubscriberConfig(config, opts, marshaler)
 		jsConfig := nats.JetStreamConfig{
-			Disabled:         false,
-			AutoProvision:    true,
-			SubscribeOptions: consumerOptions.subOpts(config.AckWaitTimeout),
-			AckAsync:         false,
-			DurablePrefix:    "",
+			Disabled:      false,
+			AutoProvision: true,
+			SubscribeOptions: []natsgo.SubOpt{
+				natsgo.Durable(config.DurableName),
+				natsgo.DeliverAll(),
+				natsgo.AckExplicit(),
+				natsgo.AckWait(config.AckWaitTimeout),
+				natsgo.MaxDeliver(10),
+			},
+			AckAsync:      false,
+			DurablePrefix: "",
+		}
+
+		if config.DurableSubject != "" {
+			binding, queue, err := bindDurableConsumer(ctx, conn, config)
+			if err != nil {
+				return nil, fmt.Errorf("configure durable JetStream subscription: %w", err)
+			}
+			jsConfig.AutoProvision = false // The producer already owns the stream.
+			jsConfig.SubscribeOptions = []natsgo.SubOpt{binding, natsgo.ManualAck()}
+			jsConfig.DurablePrefix = config.DurableName // Watermill otherwise appends BindStream("").
+			subscriberConfig.QueueGroupPrefix = queue
 		}
 
 		publisherConfig := nats.PublisherConfig{
@@ -264,7 +224,6 @@ func New(ctx context.Context, config Config, logger watermill.LoggerAdapter) (ad
 			return
 		}
 
-		subscriberConfig := newSubscriberConfig(config, opts, marshaler)
 		subscriberConfig.JetStream = jsConfig
 
 		subscriber, err = nats.NewSubscriber(subscriberConfig, logger)
