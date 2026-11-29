@@ -172,6 +172,9 @@ services:
       contributor_postgres_db__password: ${CONTRIBUTOR_PASS}
       contributor_redis__password: ${REDIS_PASSWORD}
       contributor_logger__level: info
+      contributor_github_sync__enabled: ${RANKR_GITHUB_SYNC_ENABLED:-false}
+      contributor_github_sync__nats_url: nats://shared-nats:4222
+      contributor_github_sync__token: ${RANKR_GITHUB_PROFILE_TOKEN:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8082/v1/health-check > /dev/null"]
       interval: 10s

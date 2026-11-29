@@ -27,7 +27,7 @@ type ContributorRepo struct {
 	Cache       *redis.Adapter
 }
 
-func NewContributorRepo(config Config, db *database.Database, logger *slog.Logger) contributor.Repository {
+func NewContributorRepo(config Config, db *database.Database, logger *slog.Logger) *ContributorRepo {
 	return &ContributorRepo{
 		Config:      config,
 		Logger:      logger,

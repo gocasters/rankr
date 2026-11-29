@@ -40,3 +40,19 @@ go test -short -count=1 -v -run TestCSV      ./contributorapp/service/job/
 - `-short` is mandatory (nothing may require Docker or network), no sleeps for synchronisation (assert on sets/counts instead), and `-race` must stay green.
 - Tests sit in the same directory and package as the code (`package contributor`, `package job`) so they can reach unexported helpers; mock new repository methods by hand with `testify/mock` (see `mockRepository` in `service_test.go`) — no extra mocking dependency.
 - `service/contributor` initialises the logger once in `TestMain`; if you add tests anywhere in this service that reach `logger.L()`, do the same — it panics when uninitialised.
+
+## GitHub profile synchronization
+
+The contributor service can consume GitHub events from the existing JetStream
+raw stream under the `contributor-github-sync` durable. It looks up accounts by
+numeric GitHub ID and refreshes old or uninitialized profiles when it starts and
+hourly thereafter. Refreshes keep local display-name and avatar overrides,
+credentials and privacy settings. Newly discovered profiles use the existing
+`real` default and have no login password.
+
+Apply migration `000007_github_profile_sync.sql` before enabling the worker.
+Stage applies migrations on startup. Set `RANKR_GITHUB_SYNC_ENABLED=true` in the
+stage environment and provide `RANKR_GITHUB_PROFILE_TOKEN` there if needed for
+GitHub API rate limits. The equivalent service settings are
+`contributor_github_sync__enabled`, `contributor_github_sync__nats_url` and
+`contributor_github_sync__token`.
