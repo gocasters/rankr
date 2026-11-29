@@ -33,6 +33,17 @@ pg() {
     shift 2
     docker exec -i "$container" psql -X -v ON_ERROR_STOP=1 -U "$admin" "$@"
 }
+wait_redis() {
+    local container="$1" attempt
+    for ((attempt=0; attempt<20; attempt++)); do
+        if [[ "$(docker exec "$container" redis-cli PING 2>/dev/null)" == PONG ]]; then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "Redis fixture $container did not become ready" >&2
+    return 1
+}
 for instance in "$pg_src:rankr_fixture" "$pg_dst:rankr_restore"; do
     for ((attempt=0; attempt<30; attempt++)); do
         # TCP is available only after the temporary init server has stopped.
@@ -51,6 +62,7 @@ for database in contributor_db leaderboardscoring_db; do
 done
 
 docker run -d --network none --name "$redis_src" "$redis_image" >/dev/null
+wait_redis "$redis_src"
 [[ "$(docker exec "$redis_src" redis-cli ZADD leaderboard:global:all_time 17 42)" == 1 ]]
 [[ "$(docker exec "$redis_src" redis-cli -n 2 SET fixture another-db)" == OK ]]
 PATH="$scratch/bin:$PATH" "$dir/backup.sh" backup-fixture drill "$pg_src" "$redis_src"
@@ -65,6 +77,7 @@ docker volume create "$volume" >/dev/null
 docker create --network none --name "$redis_dst" -v "$volume:/data" "$redis_image" redis-server --save "" --appendonly no >/dev/null
 docker cp "$scratch/data/redis.rdb" "$redis_dst:/data/dump.rdb"
 docker start "$redis_dst" >/dev/null
+wait_redis "$redis_dst"
 [[ "$(docker exec "$redis_dst" redis-cli ZSCORE leaderboard:global:all_time 42)" == 17 ]]
 [[ "$(docker exec "$redis_dst" redis-cli -n 2 GET fixture)" == another-db ]]
 [[ "$(docker exec "$redis_dst" redis-cli CONFIG SET appendonly yes)" == OK ]]
@@ -84,5 +97,6 @@ docker exec "$redis_dst" rm /data/dump.rdb
 docker stop "$redis_dst" >/dev/null
 docker rm "$redis_dst" >/dev/null
 docker run -d --network none --name "$redis_dst" -v "$volume:/data" "$redis_image" redis-server --appendonly yes >/dev/null
+wait_redis "$redis_dst"
 [[ "$(docker exec "$redis_dst" redis-cli ZSCORE leaderboard:global:all_time 42)" == 17 ]]
 echo 'Postgres and Redis restore drill passed'

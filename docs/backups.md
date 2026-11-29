@@ -16,7 +16,7 @@ Stage uses the same command with its own stack label and container names from `d
 
 ## Restore drill
 
-Run `deploy/script/backup-drill.sh` with Docker, the stage Postgres image and Redis 8. The drill uses fixture data and an isolated local directory as the SSH destination. It restores two databases and checks their data using the restored application role. It rebuilds Redis from the RDB, enables AOF, and verifies that a second Redis container reads the expected leaderboard score from the AOF. The drill passed locally on 2026-11-29.
+Run `deploy/script/backup-drill.sh` with Docker, the stage Postgres image and Redis 8. The drill uses fixture data and an isolated local directory as the SSH destination. It restores two databases and checks their data using the restored application role. It rebuilds Redis from the RDB, enables AOF, and verifies that a second Redis container reads the expected leaderboard score from the AOF. The drill passed locally and in isolated containers on the stage host on 2026-11-29.
 
 To drill a downloaded archive, check its recorded timestamp and extract it into a private directory. Provision a fresh Postgres cluster with the same major version and a bootstrap admin name absent from the source cluster. Run the SQL through `psql` with `ON_ERROR_STOP`:
 
