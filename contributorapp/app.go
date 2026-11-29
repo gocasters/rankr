@@ -94,7 +94,7 @@ func Setup(
 		logger.Error("failed to initialize gRPC server", "err", err)
 		return Application{}, err
 	}
-	grpcHandler := contributorgrpc.NewHandler(contributorSvc)
+	grpcHandler := contributorgrpc.NewHandler(contributorSvc, contributorRepo)
 
 	return Application{
 		ContributorRepo:    contributorRepo,
