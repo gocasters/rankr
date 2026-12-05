@@ -16,6 +16,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -201,6 +202,20 @@ func (suite *IntegrationTestSuite) runMigrations() {
 
 	CREATE INDEX IF NOT EXISTS idx_user_total_scores_user_ts 
 		ON user_total_scores (user_id, snapshot_timestamp DESC);
+
+	ALTER TABLE processed_score_events
+		ADD COLUMN IF NOT EXISTS source_event_id VARCHAR(100),
+		ADD COLUMN IF NOT EXISTS repo_id BIGINT,
+		ADD COLUMN IF NOT EXISTS redis_keys TEXT[];
+
+	CREATE TABLE IF NOT EXISTS score_event_voids (
+		id BIGSERIAL PRIMARY KEY,
+		source_event_id VARCHAR(100) NOT NULL UNIQUE,
+		actor_id BIGINT NOT NULL,
+		reason VARCHAR(511) NOT NULL,
+		redis_synced BOOLEAN NOT NULL DEFAULT false,
+		created_at TIMESTAMP NOT NULL DEFAULT NOW()
+	);
 	`
 
 	_, err := suite.postgresConn.Pool.Exec(suite.ctx, createTablesSQL)
@@ -208,7 +223,7 @@ func (suite *IntegrationTestSuite) runMigrations() {
 }
 
 func (suite *IntegrationTestSuite) initializeRepositories() {
-	suite.persistence = postgrerepository.NewPostgreSQLRepository(
+	suite.persistence = postgrerepository.NewPostgresSQLRepository(
 		suite.postgresConn,
 		postgrerepository.RetryConfig{
 			MaxRetries: 3,
@@ -240,8 +255,52 @@ func (suite *IntegrationTestSuite) SetupTest() {
 	// Clear database tables
 	_, _ = suite.postgresConn.Pool.Exec(suite.ctx, "TRUNCATE processed_score_events CASCADE")
 	_, _ = suite.postgresConn.Pool.Exec(suite.ctx, "TRUNCATE user_total_scores CASCADE")
+	_, _ = suite.postgresConn.Pool.Exec(suite.ctx, "TRUNCATE score_event_voids CASCADE")
 
 	suite.mockPublisher.Reset()
+}
+
+func (suite *IntegrationTestSuite) TestDecrementScoresIsNonCreatingAndIdempotent() {
+	ctx := suite.ctx
+	const key = "void-test:leaderboard"
+	suite.Require().NoError(suite.leaderboard.UpsertScores(ctx, &leaderboardscoring.UpsertScore{
+		Keys: []string{key}, UserID: "existing-user", Score: 10,
+	}, leaderboardscoring.AllTime))
+
+	for i := 0; i < 2; i++ {
+		suite.Require().NoError(suite.leaderboard.DecrementScores(ctx, 991, &leaderboardscoring.UpsertScore{
+			Keys: []string{key}, UserID: "existing-user", Score: 4,
+		}))
+	}
+	score, err := suite.redisClient.ZScore(ctx, key, "existing-user").Result()
+	suite.Require().NoError(err)
+	suite.Equal(float64(6), score)
+
+	suite.Require().NoError(suite.leaderboard.DecrementScores(ctx, 992, &leaderboardscoring.UpsertScore{
+		Keys: []string{key}, UserID: "missing-member", Score: 4,
+	}))
+	_, err = suite.redisClient.ZScore(ctx, key, "missing-member").Result()
+	suite.ErrorIs(err, redis.Nil)
+
+	const missingKey = "void-test:missing-leaderboard"
+	suite.Require().NoError(suite.leaderboard.DecrementScores(ctx, 993, &leaderboardscoring.UpsertScore{
+		Keys: []string{missingKey}, UserID: "missing-user", Score: 4,
+	}))
+	exists, err := suite.redisClient.Exists(ctx, missingKey).Result()
+	suite.Require().NoError(err)
+	suite.Zero(exists)
+}
+
+func (suite *IntegrationTestSuite) TestCreateScoreEventVoidUniqueViolationIsMapped() {
+	ctx := suite.ctx
+	void := leaderboardscoring.ScoreEventVoid{SourceEventID: "void-repository-test", ActorID: 42, Reason: "suspicious"}
+	suite.Require().NoError(suite.persistence.CreateScoreEventVoid(ctx, void))
+	suite.ErrorIs(suite.persistence.CreateScoreEventVoid(ctx, void), leaderboardscoring.ErrScoreEventAlreadyVoided)
+
+	void.SourceEventID = strings.Repeat("x", 101)
+	err := suite.persistence.CreateScoreEventVoid(ctx, void)
+	suite.Error(err)
+	suite.NotErrorIs(err, leaderboardscoring.ErrScoreEventAlreadyVoided)
 }
 
 // Integration Tests

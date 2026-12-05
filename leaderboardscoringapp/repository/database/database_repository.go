@@ -27,7 +27,7 @@ type PostgreSQLRepository struct {
 	retryConfig RetryConfig
 }
 
-func NewPostgreSQLRepository(db *database.Database, config RetryConfig) leaderboardscoring.EventPersistence {
+func NewPostgresSQLRepository(db *database.Database, config RetryConfig) leaderboardscoring.EventPersistence {
 	return &PostgreSQLRepository{
 		postgreSQL:  db,
 		retryConfig: config,
@@ -104,7 +104,6 @@ func (db PostgreSQLRepository) retryOperation(ctx context.Context, operation fun
 
 	return fmt.Errorf("failed after %d attempts: %w", maxRetries, lastErr)
 }
-
 func (db PostgreSQLRepository) insertBatchProcessedScoreEvent(ctx context.Context, events []leaderboardscoring.ProcessedScoreEvent) error {
 	tx, err := db.postgreSQL.Pool.Begin(ctx)
 	if err != nil {
@@ -112,7 +111,15 @@ func (db PostgreSQLRepository) insertBatchProcessedScoreEvent(ctx context.Contex
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	columns := []string{"user_id", "event_type", "event_timestamp", "score_delta"}
+	columns := []string{
+		"user_id",
+		"event_type",
+		"event_timestamp",
+		"score_delta",
+		"source_event_id",
+		"repo_id",
+		"redis_keys",
+	}
 
 	rows := make([][]interface{}, len(events))
 	for i, event := range events {
@@ -121,6 +128,9 @@ func (db PostgreSQLRepository) insertBatchProcessedScoreEvent(ctx context.Contex
 			event.EventName.String(),
 			event.Timestamp,
 			event.Score,
+			event.SourceEventID,
+			event.RepoID,
+			event.RedisKeys,
 		}
 	}
 
@@ -288,4 +298,188 @@ func (db PostgreSQLRepository) GetVCSUserScoreBreakdown(ctx context.Context, use
 	}
 
 	return scoreBreakdown, nil
+}
+
+func (db PostgreSQLRepository) ListProcessedScoreEventsBySourceEventId(ctx context.Context, sourceEventID string) ([]leaderboardscoring.ProcessedScoreEvent, error) {
+	query := `
+				SELECT
+    					id,
+    					user_id,
+    					source_event_id,
+    					repo_id,
+    					event_type,
+    					event_timestamp,
+    					score_delta,
+    					redis_keys
+				FROM processed_score_events
+				WHERE source_event_id = $1;
+`
+
+	rows, err := db.postgreSQL.Pool.Query(ctx, query, sourceEventID)
+	if err != nil {
+		return nil, fmt.Errorf("list processed score events: %w", err)
+	}
+
+	defer rows.Close()
+	events := make([]leaderboardscoring.ProcessedScoreEvent, 0)
+	for rows.Next() {
+		var event leaderboardscoring.ProcessedScoreEvent
+		err := rows.Scan(
+			&event.ID,
+			&event.UserID,
+			&event.SourceEventID,
+			&event.RepoID,
+			&event.EventName,
+			&event.Timestamp,
+			&event.Score,
+			&event.RedisKeys,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan processed score event: %w", err)
+		}
+
+		events = append(events, event)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate processed score events: %w", err)
+	}
+
+	return events, nil
+}
+
+func (db PostgreSQLRepository) IsVoided(ctx context.Context, sourceEventID string) (bool, error) {
+	query := `
+			SELECT EXISTS(
+			    SELECT 1
+			    FROM score_event_voids
+			    WHERE source_event_id = $1
+			);
+`
+	var exists bool
+	if err := db.postgreSQL.Pool.QueryRow(ctx, query, sourceEventID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("failed to find score event void: %w", err)
+	}
+
+	return exists, nil
+}
+
+func (db PostgreSQLRepository) CreateScoreEventVoid(ctx context.Context, void leaderboardscoring.ScoreEventVoid) error {
+	query := `
+		INSERT INTO score_event_voids (
+			source_event_id,
+			actor_id,
+			reason
+		)
+		VALUES ($1, $2, $3);
+	`
+
+	_, err := db.postgreSQL.Pool.Exec(ctx, query, void.SourceEventID, void.ActorID, void.Reason)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return leaderboardscoring.ErrScoreEventAlreadyVoided
+		}
+
+		return fmt.Errorf("failed create score event void: %w", err)
+	}
+
+	return nil
+}
+
+func (db PostgreSQLRepository) UpdateRedisSyncedScoreEventVoid(ctx context.Context, sourceEventID string) error {
+	query := `
+			UPDATE score_event_voids
+			SET redis_synced = TRUE
+			WHERE source_event_id = $1;
+`
+
+	err := db.retryOperation(ctx, func() error {
+		result, err := db.postgreSQL.Pool.Exec(ctx, query, sourceEventID)
+		if err != nil {
+			return err
+		}
+
+		if result.RowsAffected() == 0 {
+			return fmt.Errorf("score event void not found: %q", sourceEventID)
+		}
+
+		return nil
+	})
+
+	if err != nil {
+		return fmt.Errorf("update redis sync status: %w", err)
+	}
+
+	return nil
+}
+
+func (db PostgreSQLRepository) GetScoreEventVoid(ctx context.Context, sourceEventID string) (leaderboardscoring.ScoreEventVoid, error) {
+	query := `
+		SELECT
+			source_event_id,
+			actor_id,
+			reason,
+			redis_synced
+		FROM score_event_voids
+		WHERE source_event_id = $1;
+	`
+
+	var eventVoid leaderboardscoring.ScoreEventVoid
+
+	err := db.postgreSQL.Pool.QueryRow(ctx, query, sourceEventID).Scan(
+		&eventVoid.SourceEventID,
+		&eventVoid.ActorID,
+		&eventVoid.Reason,
+		&eventVoid.RedisSynced,
+	)
+	if err != nil {
+		return leaderboardscoring.ScoreEventVoid{}, fmt.Errorf(
+			"get score event void: %w",
+			err,
+		)
+	}
+
+	return eventVoid, nil
+}
+
+func (db PostgreSQLRepository) ListPendingScoreEventVoids(ctx context.Context) ([]leaderboardscoring.ScoreEventVoid, error) {
+	query := `
+		SELECT
+			source_event_id,
+			actor_id,
+			reason,
+			redis_synced
+		FROM score_event_voids
+		WHERE redis_synced = FALSE;
+	`
+
+	rows, err := db.postgreSQL.Pool.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("list pending score event voids: %w", err)
+	}
+	defer rows.Close()
+
+	voids := make([]leaderboardscoring.ScoreEventVoid, 0)
+
+	for rows.Next() {
+		var eventVoid leaderboardscoring.ScoreEventVoid
+
+		if err := rows.Scan(
+			&eventVoid.SourceEventID,
+			&eventVoid.ActorID,
+			&eventVoid.Reason,
+			&eventVoid.RedisSynced,
+		); err != nil {
+			return nil, fmt.Errorf("scan score event void: %w", err)
+		}
+
+		voids = append(voids, eventVoid)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate score event voids: %w", err)
+	}
+
+	return voids, nil
 }
