@@ -172,7 +172,7 @@
           <thead>
             <tr>
               <th scope="col">رتبه</th>
-              <th scope="col">شناسهٔ کاربر</th>
+              <th scope="col">مشارکت‌کننده</th>
               <th scope="col">امتیاز</th>
             </tr>
           </thead>
@@ -180,7 +180,10 @@
             {{range .Rows}}
             <tr>
               <td>{{.Rank}}</td>
-              <td>{{.UserID}}</td>
+              <td>
+                {{- if .AvatarURL}}<img src="{{.AvatarURL}}" width="24" height="24" loading="lazy" referrerpolicy="no-referrer" alt=""> {{end -}}
+                {{- if .DisplayName}}{{.DisplayName}}{{else if .GitHubUsername}}{{.GitHubUsername}}{{else}}{{.UserID}}{{end -}}
+              </td>
               <td>{{.Score}}</td>
             </tr>
             {{end}}

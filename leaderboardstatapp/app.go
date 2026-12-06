@@ -43,6 +43,10 @@ type Application struct {
 }
 
 func Setup(ctx context.Context, config Config, postgresConn *database.Database) (Application, error) {
+	if config.GitHubPseudonymKey != "" && len(config.GitHubPseudonymKey) < 32 {
+		return Application{}, fmt.Errorf("github_pseudonym_key must be at least 32 bytes")
+	}
+
 	statLogger := logger.L()
 
 	redisAdapter, err := redis.New(ctx, config.Redis)
@@ -97,7 +101,7 @@ func Setup(ctx context.Context, config Config, postgresConn *database.Database) 
 	redisLeaderboardRepo := repository.NewRedisLeaderboardRepository(redisAdapter.Client())
 
 	statSvc := leaderboardstat.NewService(statRepo, statValidator, *cache, redisLeaderboardRepo, lbScoringClient, projectClient, contributorClient)
-	statHandler := statHTTP.NewHandler(statSvc)
+	statHandler := statHTTP.NewHandler(statSvc, contributorClient, config.GitHubPseudonymKey)
 
 	httpServer, err := httpserver.New(config.HTTPServer)
 	if err != nil {

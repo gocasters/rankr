@@ -17,9 +17,12 @@ type PublicLeaderboard struct {
 }
 
 type PublicLeaderboardRow struct {
-	Rank   uint64  `json:"rank"`
-	UserID uint64  `json:"user_id"`
-	Score  float64 `json:"score"`
+	Rank           uint64  `json:"rank"`
+	UserID         uint64  `json:"user_id"`
+	GitHubUsername string  `json:"github_username"`
+	DisplayName    string  `json:"display_name"`
+	AvatarURL      string  `json:"avatar_url"`
+	Score          float64 `json:"score"`
 }
 
 type HTTPClient struct {

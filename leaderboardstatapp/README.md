@@ -60,3 +60,14 @@
 ### Scheduled jobs
 Two crons keep the public leaderboard (every minute) and contributor stats (every 10 minutes) fresh.
 Names, schedules, config keys and freshness: [docs/leaderboardstat-crons.md](../docs/leaderboardstat-crons.md).
+
+### Public contributor profiles
+
+Set `STAT_GITHUB_PSEUDONYM_KEY` to a stable random secret of at least 32 bytes
+(`RANKR_GITHUB_PSEUDONYM_KEY` in the stage environment) to enable enrichment.
+Deploy the contributor migration and BatchGetGitHubProfiles RPC first. The
+existing public leaderboard then resolves each page in one batch by GitHub ID.
+Rows for public profiles can include `github_username`, `display_name` and
+`avatar_url`. Anonymous or unresolved rows retain scores and use a stable,
+project-scoped alias with the GitHub ID omitted. The fallback also applies if
+contributor RPC is unavailable. Rotating the secret changes the aliases.
