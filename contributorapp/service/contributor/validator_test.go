@@ -453,6 +453,9 @@ func TestValidationMessages(t *testing.T) {
 
 	assert.NotContains(t, errName.Error(), "between 3 and",
 		"display_name accepts 0..100 characters; the message must not claim a minimum of 3")
+
+	assert.Contains(t, errID.Error(), "must be a positive number")
+	assert.Contains(t, errName.Error(), "must be at most 100 characters")
 }
 
 // A13 (P2): UpdateProfileRequest must never grow a password field
