@@ -13,13 +13,18 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-type Handler struct {
-	contributorpb.UnimplementedContributorServiceServer
-	svc contributor.Service
+type githubProfileReader interface {
+	GitHubProfiles(context.Context, []int64) ([]contributor.Contributor, error)
 }
 
-func NewHandler(svc contributor.Service) Handler {
-	return Handler{svc: svc}
+type Handler struct {
+	contributorpb.UnimplementedContributorServiceServer
+	svc      contributor.Service
+	profiles githubProfileReader
+}
+
+func NewHandler(svc contributor.Service, profiles githubProfileReader) Handler {
+	return Handler{svc: svc, profiles: profiles}
 }
 
 func (h Handler) VerifyPassword(ctx context.Context, req *contributorpb.VerifyPasswordRequest) (*contributorpb.VerifyPasswordResponse, error) {
@@ -106,4 +111,30 @@ func (h Handler) GetContributorInfo(ctx context.Context, req *contributorpb.GetC
 		Bio:            c.Bio,
 		CreatedAt:      timestamppb.New(c.CreatedAt),
 	}, nil
+}
+
+func (h Handler) BatchGetGitHubProfiles(ctx context.Context, req *contributorpb.BatchGetGitHubProfilesRequest) (*contributorpb.BatchGetGitHubProfilesResponse, error) {
+	ids := req.GetGithubIds()
+	if len(ids) == 0 || len(ids) > 100 {
+		return nil, status.Error(codes.InvalidArgument, "provide 1 to 100 GitHub IDs")
+	}
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, status.Error(codes.InvalidArgument, "GitHub IDs must be positive")
+		}
+	}
+	profiles, err := h.profiles.GitHubProfiles(ctx, ids)
+	if err != nil {
+		logger.L().Error("GitHub profile batch lookup failed", "error", err)
+		return nil, status.Error(codes.Internal, "failed to fetch GitHub profiles")
+	}
+	result := &contributorpb.BatchGetGitHubProfilesResponse{}
+	for _, p := range profiles {
+		row := &contributorpb.GitHubProfile{GithubId: p.GitHubID, PrivacyMode: string(p.PrivacyMode)}
+		if p.PrivacyMode == contributor.PrivacyModeReal {
+			row.GithubUsername, row.DisplayName, row.AvatarUrl = p.GitHubUsername, p.DisplayName, p.ProfileImage
+		}
+		result.Profiles = append(result.Profiles, row)
+	}
+	return result, nil
 }
