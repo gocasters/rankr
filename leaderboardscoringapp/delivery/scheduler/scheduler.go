@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/go-co-op/gocron/v2"
 	"github.com/gocasters/rankr/adapter/project"
+	"github.com/gocasters/rankr/leaderboardscoringapp/service/leaderboardscoring"
 	"github.com/gocasters/rankr/pkg/logger"
 	"log/slog"
 	"sync"
@@ -17,12 +18,16 @@ type ProjectService interface {
 
 type LeaderboardService interface {
 	LeaderboardSnapshot(ctx context.Context, projectIDs []string) error
+	PendingScoreEventVoids(ctx context.Context) ([]leaderboardscoring.ScoreEventVoid, error)
+	RetryPendingVoid(ctx context.Context, sourceEventID string) error
 }
 
 type Config struct {
-	SnapshotCrontab           string        `koanf:"snapshot_crontab"`
-	SnapshotJobContextTimeout time.Duration `koanf:"snapshot_job_context_timeout"`
-	PageSizeListProject       int32         `koanf:"page_size_list_project"`
+	SnapshotCrontab                string        `koanf:"snapshot_crontab"`
+	SnapshotJobContextTimeout      time.Duration `koanf:"snapshot_job_context_timeout"`
+	PageSizeListProject            int32         `koanf:"page_size_list_project"`
+	RetryScoreEventVoidsJobTimeout time.Duration `koanf:"retry_score_event_voids_job_timeout"`
+	RetryScoreEventVoidsCrontab    string        `koanf:"retry_score_event_voids_crontab"`
 }
 
 type Scheduler struct {
@@ -56,6 +61,12 @@ func (s *Scheduler) Start(ctx context.Context, wg *sync.WaitGroup) {
 
 	if err := s.leaderboardSnapshotJob(ctx); err != nil {
 		log.Error("failed to create snapshot job", slog.String("error", err.Error()))
+	}
+
+	if err := s.retryPendingScoreEventVoidsJob(ctx); err != nil {
+		log.Error("failed to create retry pending score event voids job",
+			slog.String("error", err.Error()),
+		)
 	}
 
 	s.sch.Start()
@@ -158,4 +169,56 @@ func (s *Scheduler) snapshotLeaderboardTask(parentCtx context.Context) {
 	}
 
 	log.Debug("snapshotLeaderboardTask completed successfully")
+}
+
+func (s *Scheduler) retryPendingScoreEventVoidsTask(parentCtx context.Context) {
+	log := logger.L()
+
+	ctx, cancel := context.WithTimeout(parentCtx, s.cfg.RetryScoreEventVoidsJobTimeout)
+	defer cancel()
+
+	voids, err := s.leaderboardSvc.PendingScoreEventVoids(ctx)
+	if err != nil {
+		log.Warn("failed to get pending score event voids", slog.String("error", err.Error()))
+		return
+	}
+
+	for _, voidEvent := range voids {
+		if err := s.leaderboardSvc.RetryPendingVoid(ctx, voidEvent.SourceEventID); err != nil {
+			log.Warn("failed to retry score event void",
+				slog.String("source_event_id", voidEvent.SourceEventID),
+				slog.String("error", err.Error()),
+			)
+		}
+	}
+
+	log.Debug("retry pending score event voids task completed")
+}
+
+func (s *Scheduler) retryPendingScoreEventVoidsJob(parentCtx context.Context) error {
+	log := logger.L()
+
+	if s.cfg.RetryScoreEventVoidsCrontab == "" {
+		return fmt.Errorf("retry_score_event_voids_crontab is empty")
+	}
+
+	job, err := s.sch.NewJob(
+		gocron.CronJob(s.cfg.RetryScoreEventVoidsCrontab, false),
+		gocron.NewTask(func() { s.retryPendingScoreEventVoidsTask(parentCtx) }),
+		gocron.WithSingletonMode(gocron.LimitModeWait),
+		gocron.WithName("retry-pending-score-event-voids"),
+		gocron.WithTags("leaderboardscoring-service"),
+	)
+	if err != nil {
+		return fmt.Errorf("failed to create retry pending score event voids job: %w", err)
+	}
+
+	log.Info(
+		"retry pending score event voids job created",
+		slog.String("name", job.Name()),
+		slog.String("uuid", job.ID().String()),
+		slog.Any("tags", job.Tags()),
+	)
+
+	return nil
 }

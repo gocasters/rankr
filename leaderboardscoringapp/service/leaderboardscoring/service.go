@@ -24,6 +24,12 @@ const (
 type EventPersistence interface {
 	AddProcessedScoreEvents(ctx context.Context, events []ProcessedScoreEvent) error
 	GetVCSUserScoreBreakdown(ctx context.Context, userID string) (ScoreBreakdown, error)
+	ListProcessedScoreEventsBySourceEventId(ctx context.Context, sourceEventID string) ([]ProcessedScoreEvent, error)
+	IsVoided(ctx context.Context, sourceEventID string) (bool, error)
+	CreateScoreEventVoid(ctx context.Context, void ScoreEventVoid) error
+	UpdateRedisSyncedScoreEventVoid(ctx context.Context, sourceEventID string) error
+	GetScoreEventVoid(ctx context.Context, sourceEventID string) (ScoreEventVoid, error)
+	ListPendingScoreEventVoids(ctx context.Context) ([]ScoreEventVoid, error)
 	AddSnapshot(ctx context.Context, snapshots []SnapshotRow) error
 }
 
@@ -31,6 +37,7 @@ type EventPersistence interface {
 type LeaderboardCache interface {
 	UpsertScores(ctx context.Context, score *UpsertScore, timeframe Timeframe) error
 	GetLeaderboard(ctx context.Context, leaderboard *LeaderboardQuery) (LeaderboardQueryResult, error)
+	DecrementScores(ctx context.Context, processedEventID int64, score *UpsertScore) error
 }
 
 // Publisher interface for publishing processed events
@@ -95,9 +102,11 @@ func (s *Service) ProcessScoreEvent(ctx context.Context, req *EventRequest) erro
 func (s *Service) applyAward(ctx context.Context, req *EventRequest, award Award) error {
 	log := logger.L()
 
+	redisKeys := make([]string, 0)
 	// Update Redis leaderboard (real-time) for all timeframes
 	for _, tf := range Timeframes {
 		keys := s.generateKeys(strconv.FormatUint(req.RepositoryID, 10), tf)
+		redisKeys = append(redisKeys, keys...)
 
 		upsertScore := UpsertScore{
 			Keys:   keys,
@@ -112,10 +121,13 @@ func (s *Service) applyAward(ctx context.Context, req *EventRequest, award Award
 
 	// Publish to NATS JetStream for batch persistence (once per award)
 	pse := ProcessedScoreEvent{
-		UserID:    award.UserID,
-		EventName: EventName(req.EventName),
-		Score:     award.Points,
-		Timestamp: time.Now().UTC(),
+		UserID:        award.UserID,
+		SourceEventID: req.ID,
+		RepoID:        req.RepositoryID,
+		EventName:     EventName(req.EventName),
+		Score:         award.Points,
+		RedisKeys:     redisKeys,
+		Timestamp:     req.Timestamp.UTC(),
 	}
 
 	dataMsg, mErr := json.Marshal(pse)
@@ -494,4 +506,94 @@ func (s *Service) GetVCSUserScoreBreakdown(ctx context.Context, userID string) (
 	}
 
 	return GetVCSUserScoreBreakdownResponse(scoreBreakdown), nil
+}
+
+func (s *Service) VoidEvent(ctx context.Context, req VoidScoreEventRequest) error {
+	log := logger.L()
+
+	if err := s.validator.ValidateVoidScoreEvent(&req); err != nil {
+		log.Error("Invalid void score event request", slog.String("error", err.Error()))
+		return errors.Join(ErrInvalidArguments, err)
+	}
+
+	isVoided, err := s.eventPersistence.IsVoided(ctx, req.SourceEventID)
+	if err != nil {
+		return fmt.Errorf("check void status for event %q: %w", req.SourceEventID, err)
+	}
+
+	if isVoided {
+		return ErrScoreEventAlreadyVoided
+	}
+
+	events, err := s.eventPersistence.ListProcessedScoreEventsBySourceEventId(ctx, req.SourceEventID)
+	if err != nil {
+		return fmt.Errorf("list processed score events for event %q: %w", req.SourceEventID, err)
+	}
+
+	if len(events) == 0 {
+		return ErrScoreEventNotFound
+	}
+
+	scoreEventVoid := ScoreEventVoid{
+		SourceEventID: req.SourceEventID,
+		ActorID:       req.Actor,
+		Reason:        req.Reason,
+	}
+
+	if err := s.eventPersistence.CreateScoreEventVoid(ctx, scoreEventVoid); err != nil {
+		return err
+	}
+
+	for _, e := range events {
+		decrementScore := UpsertScore{
+			Keys:   e.RedisKeys,
+			UserID: e.UserID,
+			Score:  e.Score,
+		}
+
+		if err := s.leaderboard.DecrementScores(ctx, int64(e.ID), &decrementScore); err != nil {
+			return fmt.Errorf("decrement score for event %q: %w", e.SourceEventID, err)
+		}
+	}
+
+	if err := s.eventPersistence.UpdateRedisSyncedScoreEventVoid(ctx, req.SourceEventID); err != nil {
+		return fmt.Errorf("mark score event void as redis synced: %w", err)
+	}
+
+	return nil
+}
+
+func (s *Service) RetryPendingVoid(ctx context.Context, sourceEventID string) error {
+	events, err := s.eventPersistence.ListProcessedScoreEventsBySourceEventId(ctx, sourceEventID)
+	if err != nil {
+		return fmt.Errorf(
+			"list processed score events for event %q: %w", sourceEventID, err)
+	}
+
+	if len(events) == 0 {
+		return ErrScoreEventNotFound
+	}
+
+	for _, e := range events {
+		decrementScore := UpsertScore{
+			Keys:   e.RedisKeys,
+			UserID: e.UserID,
+			Score:  e.Score,
+		}
+
+		if err := s.leaderboard.DecrementScores(ctx, int64(e.ID), &decrementScore); err != nil {
+			return fmt.Errorf(
+				"decrement score for event %q: %w", sourceEventID, err)
+		}
+	}
+
+	if err := s.eventPersistence.UpdateRedisSyncedScoreEventVoid(ctx, sourceEventID); err != nil {
+		return fmt.Errorf("mark score event void as redis synced: %w", err)
+	}
+
+	return nil
+}
+
+func (s *Service) PendingScoreEventVoids(ctx context.Context) ([]ScoreEventVoid, error) {
+	return s.eventPersistence.ListPendingScoreEventVoids(ctx)
 }
