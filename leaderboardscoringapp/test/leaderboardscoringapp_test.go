@@ -16,6 +16,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
@@ -694,12 +695,15 @@ func (suite *IntegrationTestSuite) TestGetLeaderboard_InvalidOffset() {
 
 // Mock implementations
 type MockNATSPublisher struct {
+	mu            sync.Mutex
 	PublishCalled bool
 	publishedData [][]byte
 	lastSubject   string
 }
 
 func (m *MockNATSPublisher) Publish(ctx context.Context, subject string, data []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.PublishCalled = true
 	m.lastSubject = subject
 	m.publishedData = append(m.publishedData, data)
@@ -707,6 +711,8 @@ func (m *MockNATSPublisher) Publish(ctx context.Context, subject string, data []
 }
 
 func (m *MockNATSPublisher) Reset() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.PublishCalled = false
 	m.publishedData = nil
 	m.lastSubject = ""
