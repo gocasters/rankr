@@ -12,6 +12,7 @@ import (
 )
 
 type Config struct {
+	GitHubPseudonymKey    string            `koanf:"github_pseudonym_key" json:"-"`
 	HTTPServer            httpserver.Config `koanf:"http_server"`
 	RPCServer             grpc.ServerConfig `koanf:"rpc_server"`
 	PostgresDB            database.Config   `koanf:"postgres_db"`

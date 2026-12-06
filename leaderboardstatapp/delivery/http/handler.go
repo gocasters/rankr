@@ -10,11 +10,15 @@ import (
 
 type Handler struct {
 	LeaderboardStatService leaderboardstat.Service
+	githubProfiles         GitHubProfileLookup
+	pseudonymKey           []byte
 }
 
-func NewHandler(leaderboardStatService leaderboardstat.Service) Handler {
+func NewHandler(leaderboardStatService leaderboardstat.Service, githubProfiles GitHubProfileLookup, pseudonymKey string) Handler {
 	return Handler{
 		LeaderboardStatService: leaderboardStatService,
+		githubProfiles:         githubProfiles,
+		pseudonymKey:           []byte(pseudonymKey),
 	}
 }
 
@@ -39,9 +43,12 @@ func (h Handler) GetContributorStats(c echo.Context) error {
 }
 
 type PublicLeaderboardRowResponse struct {
-	Rank   uint64  `json:"rank"`
-	UserID uint64  `json:"user_id"`
-	Score  float64 `json:"score"`
+	Rank           uint64  `json:"rank"`
+	UserID         *uint64 `json:"user_id,omitempty"`
+	GitHubUsername string  `json:"github_username,omitempty"`
+	DisplayName    string  `json:"display_name,omitempty"`
+	AvatarURL      string  `json:"avatar_url,omitempty"`
+	Score          float64 `json:"score"`
 }
 
 type GetPublicLeaderboardResponse struct {
@@ -91,13 +98,15 @@ func (h Handler) GetPublicLeaderboard(c echo.Context) error {
 
 	rows := make([]PublicLeaderboardRowResponse, 0, len(result.UsersScore))
 	for _, us := range result.UsersScore {
+		userID := uint64(us.ContributorID)
 		rows = append(rows, PublicLeaderboardRowResponse{
 			Rank:   us.Rank,
-			UserID: uint64(us.ContributorID),
+			UserID: &userID,
 			Score:  us.Score,
 		})
 	}
 
+	h.enrichRows(c.Request().Context(), projectIDInt, rows)
 	response := GetPublicLeaderboardResponse{
 		ProjectID: projectID,
 		Rows:      rows,

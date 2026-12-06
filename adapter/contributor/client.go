@@ -117,3 +117,11 @@ func (c *Client) GetContributorInfo(ctx context.Context, id types.ID) (InfoRespo
 		CreatedAt:      createdAt.AsTime(),
 	}, nil
 }
+
+func (c *Client) BatchGetGitHubProfiles(ctx context.Context, ids []int64) ([]*contributorpb.GitHubProfile, error) {
+	res, err := c.contributorService.BatchGetGitHubProfiles(ctx, &contributorpb.BatchGetGitHubProfilesRequest{GithubIds: ids})
+	if err != nil {
+		return nil, err
+	}
+	return res.GetProfiles(), nil
+}
