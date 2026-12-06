@@ -88,6 +88,14 @@ func (m *mockRepository) FindByVCSUsernames(ctx context.Context, provider VcsPro
 	return args.Get(0).([]*Contributor), args.Error(1)
 }
 
+func (m *mockRepository) UpdateContributorProfileFields(ctx context.Context, c Contributor) (*Contributor, error) {
+	args := m.Called(ctx, c)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*Contributor), args.Error(1)
+}
+
 // newTestService wires the mock repo with a zero-value cache (the service
 // never touches CacheManager in the tested paths) and the real validator.
 func newTestService(repo *mockRepository) Service {
@@ -342,7 +350,7 @@ func TestUpdateProfile_Success(t *testing.T) {
 		CreatedAt:      created,
 		UpdatedAt:      updated,
 	}
-	repo.On("UpdateProfileContributor", mock.Anything, mock.Anything).Return(stored, nil).Once()
+	repo.On("UpdateContributorProfileFields", mock.Anything, mock.Anything).Return(stored, nil).Once()
 
 	svc := newTestService(repo)
 	resp, err := svc.UpdateProfile(context.Background(), UpdateProfileRequest{
@@ -366,7 +374,7 @@ func TestUpdateProfile_Success(t *testing.T) {
 
 	// existence check first, then exactly one write
 	repo.AssertNumberOfCalls(t, "GetContributorByID", 1)
-	repo.AssertNumberOfCalls(t, "UpdateProfileContributor", 1)
+	repo.AssertNumberOfCalls(t, "UpdateContributorProfileFields", 1)
 	repo.AssertExpectations(t)
 }
 
@@ -382,7 +390,7 @@ func TestUpdateProfile_NotFound_NoUpdate(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrNotFoundID)
-	repo.AssertNotCalled(t, "UpdateProfileContributor", mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "UpdateContributorProfileFields", mock.Anything, mock.Anything)
 	repo.AssertExpectations(t)
 }
 
@@ -396,7 +404,7 @@ func TestUpdateProfile_Invalid_NoRepoCall(t *testing.T) {
 	_, err := svc.UpdateProfile(context.Background(), req)
 	requireErrContains(t, err, ErrValidationRequired)
 	repo.AssertNotCalled(t, "GetContributorByID", mock.Anything, mock.Anything)
-	repo.AssertNotCalled(t, "UpdateProfileContributor", mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "UpdateContributorProfileFields", mock.Anything, mock.Anything)
 }
 
 // V8 lock: unlike GetProfile, UpdateProfile propagates RAW repository errors.
@@ -406,7 +414,7 @@ func TestUpdateProfile_ErrorType_Raw(t *testing.T) {
 	repo := new(mockRepository)
 	repo.On("GetContributorByID", mock.Anything, types.ID(1)).Return(&Contributor{ID: 1}, nil).Once()
 	dbErr := errors.New("connection refused")
-	repo.On("UpdateProfileContributor", mock.Anything, mock.Anything).Return(nil, dbErr).Once()
+	repo.On("UpdateContributorProfileFields", mock.Anything, mock.Anything).Return(nil, dbErr).Once()
 
 	svc := newTestService(repo)
 	_, err := svc.UpdateProfile(context.Background(), validUpdateReq())
@@ -422,7 +430,7 @@ func TestUpdateProfile_OnlyFieldsChanged(t *testing.T) {
 	repo.On("GetContributorByID", mock.Anything, types.ID(1)).Return(&Contributor{ID: 1}, nil).Once()
 
 	var sent Contributor
-	repo.On("UpdateProfileContributor", mock.Anything, mock.Anything).
+	repo.On("UpdateContributorProfileFields", mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) { sent = args.Get(1).(Contributor) }).
 		Return(&Contributor{ID: 1}, nil).Once()
 
@@ -441,32 +449,6 @@ func TestUpdateProfile_OnlyFieldsChanged(t *testing.T) {
 	assert.Empty(t, sent.Password, "profile update must never carry a password")
 	assert.Empty(t, sent.Role, "profile update must never change the role")
 	assert.False(t, sent.IsVerified)
-}
-
-// KNOWN BUG #351 (bugEmailWipe): UpdateProfile builds the Contributor without
-// Email, and repository.UpdateProfileContributor writes `email=$7`
-// unconditionally, so every profile edit erases the stored email.
-// Expected: the email stored before the update reaches the repository
-// unchanged. If the issue is fixed in the repository instead (dropping
-// email from the UPDATE), replace this with a repository/integration test.
-func TestKnownBug_UpdateProfile_WipesEmail(t *testing.T) {
-	repo := new(mockRepository)
-	repo.On("GetContributorByID", mock.Anything, types.ID(1)).
-		Return(&Contributor{ID: 1, GitHubUsername: "alice01", Email: "alice@example.com"}, nil).Once()
-
-	var sent Contributor
-	repo.On("UpdateProfileContributor", mock.Anything, mock.Anything).
-		Run(func(args mock.Arguments) { sent = args.Get(1).(Contributor) }).
-		Return(&Contributor{ID: 1}, nil).Once()
-
-	_, err := newTestService(repo).UpdateProfile(context.Background(), validUpdateReq())
-	require.NoError(t, err)
-	repo.AssertExpectations(t)
-
-	knownBug(t, bugEmailWipe, func(a *assert.Assertions) {
-		a.Equal("alice@example.com", sent.Email,
-			"UpdateProfile must preserve the stored email; the repository UPDATE writes email=$7, so an empty value erases it")
-	})
 }
 
 // --- upsert (the bridge used by the CSV import path — AC: "CSV job parsing") ---

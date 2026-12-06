@@ -288,7 +288,7 @@ The CI pipeline runs on every PR and push to ```main``` and enforces the followi
 
 **1 — Checkout & Setup**
 - Checks out the repository code.
-- Sets up Go (```1.25.x```) on the runner.
+- Sets up Go (```1.26.x```) on the runner.
 - Caches dependencies to speed up builds.
 
 **2 — Dependencies**
