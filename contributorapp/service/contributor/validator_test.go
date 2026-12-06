@@ -432,11 +432,9 @@ func TestKnownBug_ValidateUpsert_PrivacyMode(t *testing.T) {
 	})
 }
 
-// KNOWN BUG #348 (bugValidationMessages): two validation messages describe the
-// wrong rule — github_id < 1 reports "must be 'public' or 'private'", and a
-// too-long display_name reports "between 3 and 100 characters" although 0..2
-// characters are accepted. Expected: each message describes its own rule.
-func TestKnownBug_ValidationMessages(t *testing.T) {
+// Regression test for issue #348: validation messages
+// must accurately describe their corresponding rules.
+func TestValidationMessages(t *testing.T) {
 	v := NewValidator()
 	ctx := context.Background()
 
@@ -450,12 +448,14 @@ func TestKnownBug_ValidationMessages(t *testing.T) {
 	errName := v.ValidateCreateContributorRequest(ctx, longName)
 	require.Error(t, errName)
 
-	knownBug(t, bugValidationMessages, func(a *assert.Assertions) {
-		a.NotContains(errID.Error(), "public",
-			"github_id error must describe the positive-number rule, not a privacy/visibility enum")
-		a.NotContains(errName.Error(), "between 3 and",
-			"display_name accepts 0..100 characters; the message must not claim a minimum of 3")
-	})
+	assert.NotContains(t, errID.Error(), "public",
+		"github_id error must describe the positive-number rule, not a privacy/visibility enum")
+
+	assert.NotContains(t, errName.Error(), "between 3 and",
+		"display_name accepts 0..100 characters; the message must not claim a minimum of 3")
+
+	assert.Contains(t, errID.Error(), "must be a positive number")
+	assert.Contains(t, errName.Error(), "must be at most 100 characters")
 }
 
 // A13 (P2): UpdateProfileRequest must never grow a password field
