@@ -144,6 +144,26 @@ One-time setup (needs host and repo admin):
 
 To revoke, delete the line from `authorized_keys`.
 
+## Raw scoring consumer
+
+Webhook provisions the raw JetStream stream before leaderboardscoring starts.
+The scoring consumer resolves the stream from the `rankr_raw_events` subject
+and keeps its ACK checkpoint across service restarts. Its durable name is
+`leaderboardscoring-consumer`.
+
+The first creation starts with new events by default. To cover the first
+rollout gap, set `RAW_EVENTS_DELIVER_POLICY=by_start_time` and
+`RAW_EVENTS_DELIVER_START_TIME` to an RFC3339 UTC timestamp immediately before
+the rollout. Choose a cutoff within the current Redis processed-event window
+(24 hours by default) so any previously processed events in the overlap are
+deduplicated. The cutoff and policy only affect the first creation. Later
+deployments use the broker's ACK checkpoint.
+
+Outside Stage, start webhook first with JetStream enabled. For the local scoring
+service, set `LEADERBOARDSCORING_WATERMILL_NATS__USE_JETSTREAM=true` to test
+the durable path. Restart scoring after it acknowledges an event and verify
+that an event received while scoring was down is processed once it comes back.
+
 ## Health
 
 ```bash

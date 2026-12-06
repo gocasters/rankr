@@ -30,6 +30,10 @@ type Config struct {
 	MaxPingsOut    int           `koanf:"max_pings_out"`
 	AllowReconnect bool          `koanf:"allow_reconnect"`
 	UseJetStream   bool          `koanf:"use_jetstream"`
+	// DurableSubject is the single subject whose consumer JetStream should retain.
+	DurableSubject   string `koanf:"-"`
+	DeliverPolicy    string `koanf:"deliver_policy"`
+	DeliverStartTime string `koanf:"deliver_start_time"`
 }
 
 // Validate validates the NATS configuration
@@ -38,6 +42,10 @@ func (c Config) Validate() map[string]error {
 
 	if strings.TrimSpace(c.URL) == "" {
 		errs["url"] = fmt.Errorf("NATS URL cannot be empty")
+	}
+
+	if c.UseJetStream && c.DurableSubject != "" && strings.TrimSpace(c.DurableName) == "" {
+		errs["durable_name"] = fmt.Errorf("durable name is required for a bound JetStream consumer")
 	}
 
 	if strings.TrimSpace(c.ClientID) == "" {
@@ -177,7 +185,7 @@ func New(ctx context.Context, config Config, logger watermill.LoggerAdapter) (ad
 	marshaler := &nats.NATSMarshaler{}
 
 	if config.UseJetStream {
-
+		subscriberConfig := newSubscriberConfig(config, opts, marshaler)
 		jsConfig := nats.JetStreamConfig{
 			Disabled:      false,
 			AutoProvision: true,
@@ -190,6 +198,17 @@ func New(ctx context.Context, config Config, logger watermill.LoggerAdapter) (ad
 			},
 			AckAsync:      false,
 			DurablePrefix: "",
+		}
+
+		if config.DurableSubject != "" {
+			binding, queue, err := bindDurableConsumer(ctx, conn, config)
+			if err != nil {
+				return nil, fmt.Errorf("configure durable JetStream subscription: %w", err)
+			}
+			jsConfig.AutoProvision = false // The producer already owns the stream.
+			jsConfig.SubscribeOptions = []natsgo.SubOpt{binding, natsgo.ManualAck()}
+			jsConfig.DurablePrefix = config.DurableName // Watermill otherwise appends BindStream("").
+			subscriberConfig.QueueGroupPrefix = queue
 		}
 
 		publisherConfig := nats.PublisherConfig{
@@ -205,7 +224,6 @@ func New(ctx context.Context, config Config, logger watermill.LoggerAdapter) (ad
 			return
 		}
 
-		subscriberConfig := newSubscriberConfig(config, opts, marshaler)
 		subscriberConfig.JetStream = jsConfig
 
 		subscriber, err = nats.NewSubscriber(subscriberConfig, logger)

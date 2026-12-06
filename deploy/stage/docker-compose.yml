@@ -22,7 +22,7 @@ x-app: &app
   restart: unless-stopped
   logging: *logging
   mem_limit: 256m
-  depends_on:
+  depends_on: &app-dependencies
     postgres:
       condition: service_healthy
     redis:
@@ -183,6 +183,10 @@ services:
 
   leaderboardscoring:
     <<: *app
+    depends_on:
+      <<: *app-dependencies
+      webhook:
+        condition: service_healthy
     build:
       context: ../..
       dockerfile: deploy/leaderboardscoring/production/Dockerfile
@@ -194,6 +198,8 @@ services:
       LEADERBOARDSCORING_POSTGRES_DB__PASSWORD: ${LEADERBOARDSCORING_PASS}
       LEADERBOARDSCORING_REDIS__PASSWORD: ${REDIS_PASSWORD}
       LEADERBOARDSCORING_LOGGER__LEVEL: info
+      LEADERBOARDSCORING_WATERMILL_NATS__DELIVER_POLICY: ${RAW_EVENTS_DELIVER_POLICY:-new}
+      LEADERBOARDSCORING_WATERMILL_NATS__DELIVER_START_TIME: ${RAW_EVENTS_DELIVER_START_TIME:-}
       # In-memory stream: keep it well under the NATS max_memory_store (TD-31, #280).
       LEADERBOARDSCORING_NATS_ADAPTER__MAX_BYTES: "134217728"
     healthcheck:

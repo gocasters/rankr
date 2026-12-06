@@ -73,6 +73,7 @@ func Setup(ctx context.Context, config Config) *Application {
 	log.Info("Redis adapter initialized successfully")
 
 	// Initialize NATS Watermill adapter (for raw events consumption)
+	config.WatermillNats.DurableSubject = config.StreamNameRawEvents
 	wmLogger := watermill.NewStdLogger(config.Logger.Level == "debug", config.Logger.Level == "debug")
 	natsWMAdapter, err := nats.New(ctx, config.WatermillNats, wmLogger)
 	if err != nil {
