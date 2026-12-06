@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -172,12 +173,12 @@ func notify(client *http.Client, endpoint, chat string, thread uint64, message s
 	})
 	if err != nil {
 		// HTTP errors can contain the endpoint, which includes the bot token.
-		return fmt.Errorf("Telegram request failed")
+		return errors.New("telegram request failed")
 	}
 	defer resp.Body.Close()
 	var result struct{ OK bool }
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&result) != nil || !result.OK {
-		return fmt.Errorf("Telegram rejected the alert (HTTP %d)", resp.StatusCode)
+		return fmt.Errorf("telegram rejected the alert (HTTP %d)", resp.StatusCode)
 	}
 	return nil
 }
