@@ -22,6 +22,7 @@ type Repository interface {
 	GetContributorByGitHubUsername(ctx context.Context, username string) (*Contributor, error)
 	CreateContributor(ctx context.Context, contributor Contributor) (*Contributor, error)
 	UpdateProfileContributor(ctx context.Context, contributor Contributor) (*Contributor, error)
+	UpdateContributorProfileFields(ctx context.Context, contributor Contributor) (*Contributor, error)
 	UpdatePassword(ctx context.Context, id types.ID, hashedPassword string) error
 
 	FindByVCSUsernames(ctx context.Context, provider VcsProvider, usernames []string) ([]*Contributor, error)
@@ -130,7 +131,7 @@ func (s Service) UpdateProfile(ctx context.Context, req UpdateProfileRequest) (U
 		PrivacyMode:    req.PrivacyMode,
 	}
 
-	resContributor, err := s.repository.UpdateProfileContributor(ctx, contributor)
+	resContributor, err := s.repository.UpdateContributorProfileFields(ctx, contributor)
 	if err != nil {
 		logger.L().Error("contributor_update_profile", "error", err)
 		return UpdateProfileResponse{}, err
