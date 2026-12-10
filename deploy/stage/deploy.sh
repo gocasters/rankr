@@ -139,6 +139,7 @@ case "${1:-}" in
         render_gateway_config
         TAG="$tag" compose build
         start "$tag"
+        TAG="$tag" compose up -d --force-recreate --no-deps gateway
         if wait_healthy && smoke; then
             echo "$tag" >> "$HISTORY"
             echo "deployed $tag"
