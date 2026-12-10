@@ -582,6 +582,38 @@ func (suite *IntegrationTestSuite) TestGetVCSUserScoreBreakdown_Real() {
 	suite.Equal(leaderboardscoring.ScoreBreakdown{}, empty)
 }
 
+func (suite *IntegrationTestSuite) TestGetVCSUserScoreBreakdown_ExcludesAllEventsFromVoidedSource() {
+	ctx := suite.ctx
+	const userID = "voided-breakdown-user"
+	eventTimestamp := time.Now().UTC()
+
+	_, err := suite.postgresConn.Pool.Exec(ctx, `
+		INSERT INTO processed_score_events (user_id, event_type, event_timestamp, score_delta, source_event_id)
+		VALUES
+			($1, $2, $3, $4, $5),
+			($1, $6, $3, $7, $5),
+			($1, $8, $3, $9, $10)
+	`,
+		userID,
+		leaderboardscoring.PullRequestOpened.String(), eventTimestamp, int64(10), "event-1",
+		leaderboardscoring.IssueOpened.String(), int64(5),
+		leaderboardscoring.PullRequestReview.String(), int64(20), "event-2",
+	)
+	suite.Require().NoError(err)
+
+	_, err = suite.postgresConn.Pool.Exec(ctx, `
+		INSERT INTO score_event_voids (source_event_id, actor_id, reason)
+		VALUES ($1, $2, $3)
+	`, "event-1", int64(1), "regression test void")
+	suite.Require().NoError(err)
+
+	got, err := suite.persistence.GetVCSUserScoreBreakdown(ctx, userID)
+	suite.Require().NoError(err)
+	suite.Equal(int64(0), got.PR)
+	suite.Equal(int64(0), got.Issue)
+	suite.Equal(int64(20), got.Review)
+}
+
 // Get leaderboard through service (reads from real Redis)
 func (suite *IntegrationTestSuite) TestGetLeaderboard_Real() {
 	ctx := context.Background()
