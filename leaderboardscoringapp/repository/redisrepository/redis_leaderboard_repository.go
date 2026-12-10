@@ -147,3 +147,58 @@ func (r *RedisLeaderboardRepository) GetLeaderboard(ctx context.Context, leaderb
 
 	return leaderboardscoring.LeaderboardQueryResult{LeaderboardRows: rows}, nil
 }
+
+var decrementScoresScript = redis.NewScript(`
+	local marker = ARGV[1]
+	local userID = ARGV[2]
+	local decrement = ARGV[3]
+
+	-- If this processed event was already voided, do nothing.
+	if redis.call("EXISTS", marker) == 1 then
+		return 0
+	end
+
+	-- Decrement the user's score only if the user exists in the leaderboard.
+	for _, key in ipairs(KEYS) do
+		local current = redis.call("ZSCORE", key, userID)
+
+		if current ~= false then
+			redis.call("ZINCRBY", key, decrement, userID)
+		end
+	end
+
+	-- Mark this processed score event as voided.
+	redis.call("SET", marker, "1")
+
+	return 1
+`)
+
+func (r *RedisLeaderboardRepository) DecrementScores(ctx context.Context, processedEventID int64, score *leaderboardscoring.UpsertScore) error {
+	if score == nil {
+		return nil
+	}
+
+	if processedEventID <= 0 {
+		return fmt.Errorf("invalid processed event id: %d", processedEventID)
+	}
+
+	if len(score.Keys) == 0 || score.UserID == "" || score.Score <= 0 {
+		return nil
+	}
+
+	marker := fmt.Sprintf("score-void:%d", processedEventID)
+
+	_, err := decrementScoresScript.Run(
+		ctx,
+		r.client,
+		score.Keys,
+		marker,
+		score.UserID,
+		-float64(score.Score),
+	).Result()
+	if err != nil {
+		return fmt.Errorf("decrement scores: %w", err)
+	}
+
+	return nil
+}

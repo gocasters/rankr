@@ -2,6 +2,7 @@ package http
 
 import (
 	"github.com/gocasters/rankr/pkg/httpserver"
+	"github.com/gocasters/rankr/pkg/role"
 )
 
 type Server struct {
@@ -9,10 +10,10 @@ type Server struct {
 	Handler    Handler
 }
 
-func New(server *httpserver.Server) Server {
+func New(server *httpserver.Server, handler Handler) Server {
 	return Server{
 		HTTPServer: server,
-		Handler:    NewHandler(),
+		Handler:    handler,
 	}
 }
 
@@ -30,4 +31,6 @@ func (s Server) RegisterRoutes() {
 
 	v1 := router.Group("/v1")
 	v1.GET("/health-check", s.healthCheck)
+
+	v1.POST("/score-events/:source_event_id/void", s.Handler.voidScoreEvent, role.RequireAdmin)
 }

@@ -26,6 +26,7 @@ fi
 # the script under pipefail.
 GATEWAY_PORT="$(grep -E '^GATEWAY_PORT=' "$ENV_FILE" | cut -d= -f2 || true)"
 GATEWAY_PORT="${GATEWAY_PORT:-8088}"
+HOST_PROXY_IP="$(grep -E '^HOST_PROXY_IP=' "$ENV_FILE" | cut -d= -f2- || true)"
 
 # Overall time budget for wait_healthy. Checked up front so a typo fails before
 # anything is built, and so only a plain number ever reaches $(( )).
@@ -37,6 +38,40 @@ fi
 
 compose() {
     docker compose --env-file "$ENV_FILE" -f "$STAGE_DIR/docker-compose.yml" "$@"
+}
+
+render_gateway_config() {
+    local host_proxy_ip="$HOST_PROXY_IP"
+
+    if [[ -z "$host_proxy_ip" ]]; then
+        echo "HOST_PROXY_IP is required" >&2
+        exit 1
+    fi
+
+    if [[ ! "$host_proxy_ip" =~ ^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$ ]]; then
+        echo "HOST_PROXY_IP must be a valid IPv4 address" >&2
+        exit 1
+    fi
+
+    local octet
+    IFS='.' read -r -a octets <<< "$host_proxy_ip"
+
+    for octet in "${octets[@]}"; do
+        if (( 10#$octet > 255 )); then
+            echo "HOST_PROXY_IP must be a valid IPv4 address" >&2
+            exit 1
+        fi
+    done
+
+    local template="$STAGE_DIR/gateway/nginx.conf.template"
+    local output="$STAGE_DIR/gateway/nginx.conf"
+    local temp
+
+    temp="$(mktemp)"
+    trap 'rm -f "$temp"' RETURN
+
+    HOST_PROXY_IP="$HOST_PROXY_IP" envsubst '${HOST_PROXY_IP}' < "$template" > "$temp"
+    mv "$temp" "$output"
 }
 
 # health [deadline]: without an argument (`deploy.sh health`) each service gets
@@ -101,8 +136,10 @@ case "${1:-}" in
         tag="$(git -C "$STAGE_DIR" rev-parse --short HEAD)"
         prev="$(previous_tag)"
         echo "deploying $tag (previous: ${prev:-none})"
+        render_gateway_config
         TAG="$tag" compose build
         start "$tag"
+        TAG="$tag" compose up -d --force-recreate --no-deps gateway
         if wait_healthy && smoke; then
             echo "$tag" >> "$HISTORY"
             echo "deployed $tag"

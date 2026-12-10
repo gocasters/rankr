@@ -5,7 +5,6 @@ services:
       dockerfile: ./deploy/leaderboardscoring/production/Dockerfile
     container_name: leaderboardscoring-app-prod
     ports:
-      - "8083:8081"
       - "8070:8070"
     expose:
       - "8070"
