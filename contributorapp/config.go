@@ -16,6 +16,7 @@ import (
 )
 
 type Config struct {
+	GitHubSync           GitHubSyncConfig        `koanf:"github_sync" json:"-"`
 	HTTPServer           httpserver.Config       `koanf:"http_server" json:"HTTPServer"`
 	GRPCServer           grpc.ServerConfig       `koanf:"rpc_server" json:"grpcServer"`
 	PostgresDB           database.Config         `koanf:"postgres_db" json:"postgresDB,omitempty"`
