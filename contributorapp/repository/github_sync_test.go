@@ -14,6 +14,9 @@ import (
 
 func newGitHubSyncTestRepo(t *testing.T) (context.Context, *pgxpool.Pool, ContributorRepo) {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("PostgreSQL regression test; contributorapp short tests use no database")
+	}
 	dsn := os.Getenv("RANKR_TEST_POSTGRES_DSN")
 	if dsn == "" {
 		t.Skip("set RANKR_TEST_POSTGRES_DSN to run the PostgreSQL regression test")

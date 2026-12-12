@@ -21,6 +21,15 @@ go test -short -count=1 -v -run TestValidate ./contributorapp/service/contributo
 go test -short -count=1 -v -run TestCSV      ./contributorapp/service/job/
 ```
 
+Two integration checks for GitHub profile sync are skipped under `-short`; run them without it:
+
+```bash
+# starts an in-process NATS server (stream lookup by subject)
+go test -count=1 -run TestReadGitHubEventsFindsStreamBySubject ./contributorapp/
+# needs a disposable PostgreSQL (accounts are linked by numeric GitHub ID only)
+RANKR_TEST_POSTGRES_DSN=postgres://... go test -count=1 -run TestSaveGitHubProfile ./contributorapp/repository/
+```
+
 ### What the suite covers (issue #274, TD-23)
 
 | File | Scenarios | Covers |

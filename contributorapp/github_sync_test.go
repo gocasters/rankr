@@ -31,6 +31,9 @@ func (recordingStore) StaleGitHubProfiles(context.Context, int64, time.Time) ([]
 // The webhook service names the stream EVENTS_STREAM; rankr_raw_events is only
 // its subject. The consumer must find the stream by subject.
 func TestReadGitHubEventsFindsStreamBySubject(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a NATS server; contributorapp short tests use no network")
+	}
 	srv, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir()})
 	require.NoError(t, err)
 	go srv.Start()
