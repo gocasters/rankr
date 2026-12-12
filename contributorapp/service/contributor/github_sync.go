@@ -35,6 +35,10 @@ type GitHubSync struct {
 
 var errGitHubAccountMissing = errors.New("GitHub account unavailable")
 
+// ErrGitHubUsernameTaken means another contributor row holds the username.
+// Accounts are never linked by username, so the profile is left unsynced.
+var ErrGitHubUsernameTaken = errors.New("GitHub username held by another contributor")
+
 func NewGitHubFetcher(token string) func(context.Context, int64) (GitHubProfile, error) {
 	client := &http.Client{Timeout: 5 * time.Second}
 	return func(ctx context.Context, id int64) (GitHubProfile, error) {
@@ -140,6 +144,9 @@ func (s GitHubSync) sync(ctx context.Context, id int64) error {
 	}
 	if err == nil {
 		err = s.Store.SaveGitHubProfile(ctx, profile)
+		if errors.Is(err, ErrGitHubUsernameTaken) {
+			return nil // permanent; redelivery cannot resolve it
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("sync GitHub account %d: %w", id, err)

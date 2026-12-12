@@ -57,7 +57,12 @@ func readGitHubEvents(ctx context.Context, addr string, sync contributor.GitHubS
 	if err != nil {
 		return err
 	}
-	consumer, err := js.CreateOrUpdateConsumer(ctx, topicsname.StreamNameRawEvents, jetstream.ConsumerConfig{
+	// rankr_raw_events is the subject; the stream name (EVENTS_STREAM) comes from webhook config.
+	stream, err := js.StreamNameBySubject(ctx, topicsname.StreamNameRawEvents)
+	if err != nil {
+		return err
+	}
+	consumer, err := js.CreateOrUpdateConsumer(ctx, stream, jetstream.ConsumerConfig{
 		Durable: "contributor-github-sync", FilterSubject: topicsname.StreamNameRawEvents,
 		AckPolicy: jetstream.AckExplicitPolicy, AckWait: 30 * time.Second, MaxAckPending: 32,
 	})

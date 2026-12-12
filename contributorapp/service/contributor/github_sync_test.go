@@ -58,3 +58,26 @@ func TestSyncGitHubEventReplayAndRefresh(t *testing.T) {
 	require.ErrorContains(t, sync.Refresh(t.Context(), time.Now()), "temporary GitHub failure")
 	require.Equal(t, []int64{42, 42, 73}, calls)
 }
+
+type takenStore struct{ syncStore }
+
+func (takenStore) SaveGitHubProfile(context.Context, GitHubProfile) error {
+	return ErrGitHubUsernameTaken
+}
+
+// A username held by another row is a permanent conflict: the event is
+// skipped instead of being redelivered forever.
+func TestSyncSkipsUsernameConflict(t *testing.T) {
+	sync := GitHubSync{
+		Store: takenStore{syncStore{profiles: map[int64]GitHubProfile{}}},
+		Fetch: func(_ context.Context, id int64) (GitHubProfile, error) {
+			return GitHubProfile{ID: id, Username: "admin"}, nil
+		},
+	}
+	event, err := proto.Marshal(&eventpb.Event{
+		Provider: eventpb.EventProvider_EVENT_PROVIDER_GITHUB,
+		Payload:  &eventpb.Event_PushPayload{PushPayload: &eventpb.PushPayload{UserId: 7}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, sync.ProcessEvent(t.Context(), event))
+}

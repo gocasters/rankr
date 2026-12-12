@@ -2,9 +2,12 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/gocasters/rankr/contributorapp/service/contributor"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func (repo ContributorRepo) HasGitHubProfile(ctx context.Context, id int64) (bool, error) {
@@ -15,26 +18,10 @@ func (repo ContributorRepo) HasGitHubProfile(ctx context.Context, id int64) (boo
 }
 
 func (repo ContributorRepo) SaveGitHubProfile(ctx context.Context, profile contributor.GitHubProfile) error {
-	// A row created by username only (github_id NULL, e.g. the seeded admin)
-	// is linked to the fetched numeric ID, keeping its local settings. A
-	// username already bound to another numeric ID is left alone: the insert
-	// below then fails on the username constraint instead of taking it over.
-	tag, err := repo.PostgresSQL.Pool.Exec(ctx, `
-		UPDATE contributors SET
-			github_id = $1,
-			github_display_name = $3,
-			github_avatar_url = $4,
-			last_github_update = NOW()
-		WHERE github_username = $2 AND github_id IS NULL
-	`, profile.ID, profile.Username, profile.Name, profile.Avatar)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() > 0 {
-		return nil
-	}
-
-	_, err = repo.PostgresSQL.Pool.Exec(ctx, `
+	// Rows are matched by numeric GitHub ID only. A username can be renamed
+	// and re-registered by someone else, so a row that holds the username
+	// (with or without an ID, e.g. the seeded admin) is never taken over.
+	_, err := repo.PostgresSQL.Pool.Exec(ctx, `
 		INSERT INTO contributors (github_id, github_username, github_display_name, github_avatar_url, last_github_update)
 		VALUES ($1, $2, $3, $4, NOW())
 		ON CONFLICT (github_id) DO UPDATE SET
@@ -43,6 +30,10 @@ func (repo ContributorRepo) SaveGitHubProfile(ctx context.Context, profile contr
 			github_avatar_url = EXCLUDED.github_avatar_url,
 			last_github_update = EXCLUDED.last_github_update
 	`, profile.ID, profile.Username, profile.Name, profile.Avatar)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
+		return fmt.Errorf("%w: %s", contributor.ErrGitHubUsernameTaken, profile.Username)
+	}
 	return err
 }
 

@@ -50,38 +50,23 @@ func newGitHubSyncTestRepo(t *testing.T) (context.Context, *pgxpool.Pool, Contri
 	return ctx, pool, ContributorRepo{PostgresSQL: &database.Database{Pool: pool}}
 }
 
-// A contributor created by username only (such as the seeded admin) is linked
-// to the fetched numeric ID instead of failing on the username constraint.
-func TestSaveGitHubProfile_LinksUsernameOnlyRow(t *testing.T) {
+// A username-only row (such as the seeded admin, #349) is never linked to a
+// GitHub account by username: usernames can change hands, numeric IDs cannot.
+func TestSaveGitHubProfile_DoesNotLinkUsernameOnlyRow(t *testing.T) {
 	ctx, pool, repo := newGitHubSyncTestRepo(t)
 
 	_, err := pool.Exec(ctx, `
-		INSERT INTO contributors (github_id, github_username, password, role, privacy_mode)
-		VALUES (NULL, 'fdaei', 'hash', 'admin', 'anonymous')
+		INSERT INTO contributors (github_id, github_username, password, role)
+		VALUES (NULL, 'admin', 'hash', 'admin')
 	`)
 	require.NoError(t, err)
 
-	err = repo.SaveGitHubProfile(ctx, contributor.GitHubProfile{ID: 7, Username: "fdaei", Name: "F", Avatar: "a.png"})
-	require.NoError(t, err)
+	err = repo.SaveGitHubProfile(ctx, contributor.GitHubProfile{ID: 7, Username: "admin", Name: "F"})
+	require.ErrorIs(t, err, contributor.ErrGitHubUsernameTaken)
 
-	var (
-		n                       int
-		githubID                int64
-		password, role, privacy string
-		name, avatar            string
-	)
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM contributors`).Scan(&n))
-	require.Equal(t, 1, n)
-	require.NoError(t, pool.QueryRow(ctx, `
-		SELECT github_id, password, role, privacy_mode, github_display_name, github_avatar_url
-		FROM contributors WHERE github_username = 'fdaei'
-	`).Scan(&githubID, &password, &role, &privacy, &name, &avatar))
-	require.Equal(t, int64(7), githubID)
-	require.Equal(t, "hash", password)
-	require.Equal(t, "admin", role)
-	require.Equal(t, "anonymous", privacy)
-	require.Equal(t, "F", name)
-	require.Equal(t, "a.png", avatar)
+	var n int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM contributors WHERE github_id IS NOT NULL`).Scan(&n))
+	require.Zero(t, n)
 }
 
 // A username that already belongs to another numeric ID is never taken over.
@@ -92,7 +77,7 @@ func TestSaveGitHubProfile_DoesNotClaimUsernameOfOtherID(t *testing.T) {
 	require.NoError(t, err)
 
 	err = repo.SaveGitHubProfile(ctx, contributor.GitHubProfile{ID: 2, Username: "taken"})
-	require.Error(t, err)
+	require.ErrorIs(t, err, contributor.ErrGitHubUsernameTaken)
 
 	var id int64
 	require.NoError(t, pool.QueryRow(ctx, `SELECT github_id FROM contributors WHERE github_username = 'taken'`).Scan(&id))
