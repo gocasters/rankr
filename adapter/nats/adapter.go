@@ -232,10 +232,15 @@ func New(ctx context.Context, config Config, logger watermill.LoggerAdapter) (ad
 			return
 		}
 	} else {
+		// Watermill enables JetStream unless Disabled is set; without it this
+		// branch created an ephemeral DeliverAll consumer that replayed the
+		// whole stream on every restart.
+		coreNATS := nats.JetStreamConfig{Disabled: true}
 		publisherConfig := nats.PublisherConfig{
 			URL:         config.URL,
 			NatsOptions: opts,
 			Marshaler:   marshaler,
+			JetStream:   coreNATS,
 		}
 
 		publisher, err = nats.NewPublisher(publisherConfig, logger)
@@ -245,6 +250,7 @@ func New(ctx context.Context, config Config, logger watermill.LoggerAdapter) (ad
 		}
 
 		subscriberConfig := newSubscriberConfig(config, opts, marshaler)
+		subscriberConfig.JetStream = coreNATS
 
 		subscriber, err = nats.NewSubscriber(subscriberConfig, logger)
 		if err != nil {

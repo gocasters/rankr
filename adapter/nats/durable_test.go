@@ -119,3 +119,45 @@ func receiveRawEvent(t *testing.T, messages <-chan *message.Message, payload str
 		return nil
 	}
 }
+
+// use_jetstream: false must mean core NATS. Watermill enables JetStream unless
+// told otherwise, which created an ephemeral DeliverAll consumer that replayed
+// the whole raw-events stream on every restart (stage scored history 9 times).
+func TestCoreNATSDoesNotCreateJetStreamConsumer(t *testing.T) {
+	srv, err := server.NewServer(&server.Options{
+		Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(),
+	})
+	require.NoError(t, err)
+	go srv.Start()
+	t.Cleanup(func() { srv.Shutdown(); srv.WaitForShutdown() })
+	require.True(t, srv.ReadyForConnections(5*time.Second))
+
+	conn, err := natsgo.Connect(srv.ClientURL())
+	require.NoError(t, err)
+	t.Cleanup(conn.Close)
+	js, err := conn.JetStream()
+	require.NoError(t, err)
+	const subject = "rankr_raw_events"
+	_, err = js.AddStream(&natsgo.StreamConfig{Name: "EVENTS_STREAM", Subjects: []string{subject}})
+	require.NoError(t, err)
+	_, err = js.Publish(subject, []byte("historical"))
+	require.NoError(t, err)
+
+	cfg := validConfig
+	cfg.URL = srv.ClientURL()
+	cfg.UseJetStream = false
+	adapter, err := New(t.Context(), cfg, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = adapter.Close() })
+	messages, err := adapter.Subscriber().Subscribe(t.Context(), subject)
+	require.NoError(t, err)
+
+	info, err := js.StreamInfo("EVENTS_STREAM")
+	require.NoError(t, err)
+	require.Zero(t, info.State.Consumers, "core NATS must not create a JetStream consumer")
+	select {
+	case msg := <-messages:
+		t.Fatalf("history replayed: %q", msg.Payload)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
