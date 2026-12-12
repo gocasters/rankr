@@ -53,6 +53,9 @@ func TestProcessScoreEventBucketsByEventTime(t *testing.T) {
 		"leaderboard:42:monthly:2025-03",
 		"leaderboard:42:weekly:2025-W10",
 		"leaderboard:42:daily:2025-03-04",
+		"leaderboard:global:yearly:2025",
+		"leaderboard:global:monthly:2025-03",
+		"leaderboard:global:weekly:2025-W10",
 		"leaderboard:global:daily:2025-03-04",
 	})
 	require.NotEmpty(t, pub.events)

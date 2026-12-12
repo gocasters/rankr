@@ -370,14 +370,14 @@ func getSnapshotKeys(projectIDs []string) []string {
 // leaderboard:global:yearly:{year}
 // leaderboard:global:monthly:{year}-{month}
 // leaderboard:global:weekly:{year}-W{week_number}
-// leaderboard:global:daily:{year}-{week_number}-{day_number}
+// leaderboard:global:daily:{year}-{month}-{day}
 
 // Per-Project Leaderboards
 // leaderboard:{project_id}:all_time
 // leaderboard:{project_id}:yearly:{year}
 // leaderboard:{project_id}:monthly:{year}-{month}
 // leaderboard:{project_id}:weekly:{year}-W{week_number}
-// leaderboard:{project_id}:daily:{year}-{week_number}-{day_number}
+// leaderboard:{project_id}:daily:{year}-{month}-{day}
 // generateKeys buckets by the event time at, not the processing time: a late or
 // replayed event belongs to the periods it happened in.
 func (s *Service) generateKeys(projectID string, timeframe Timeframe, at time.Time) []string {
