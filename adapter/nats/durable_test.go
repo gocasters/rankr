@@ -85,6 +85,8 @@ func testDurableShutdown(t *testing.T, stream string) {
 
 	first := run("first event", true, 2, false)
 	require.Equal(t, uint64(2), first.AckFloor.Stream)
+	// A transient failure (e.g. Redis down) must never drop an event for good.
+	require.Equal(t, -1, first.Config.MaxDeliver, "durable consumer must redeliver without limit")
 	_, err = js.Publish(subject, []byte("event during downtime"))
 	require.NoError(t, err)
 	cfg.DeliverPolicy = "all"

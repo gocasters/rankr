@@ -34,7 +34,9 @@ func bindDurableConsumer(ctx context.Context, conn *natsgo.Conn, cfg Config) (na
 			AckPolicy:      natsgo.AckExplicitPolicy,
 			AckWait:        cfg.AckWaitTimeout,
 			MaxAckPending:  cfg.MaxInflight,
-			MaxDeliver:     10,
+			// Unlimited: a transient failure such as a Redis outage must not drop
+			// an event for good. Config is only applied on creation.
+			MaxDeliver: -1,
 		}
 		// Initial delivery options govern creation only. The existing ack
 		// floor remains authoritative on every later start.
