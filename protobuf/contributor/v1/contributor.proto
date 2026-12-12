@@ -65,6 +65,22 @@ message GetContributorInfoResponse {
   google.protobuf.Timestamp created_at = 8;
 }
 
+message BatchGetGitHubProfilesRequest {
+  repeated int64 github_ids = 1;
+}
+
+message GitHubProfile {
+  int64 github_id = 1;
+  string github_username = 2;
+  string display_name = 3;
+  string avatar_url = 4;
+  string privacy_mode = 5;
+}
+
+message BatchGetGitHubProfilesResponse {
+  repeated GitHubProfile profiles = 1;
+}
+
 service ContributorService {
   // Get contributor credentials by GitHub username (for authentication).
   rpc GetContributor(GetContributorRequest) returns (GetContributorResponse);
@@ -77,4 +93,6 @@ service ContributorService {
   rpc GetContributorsByVCS(GetContributorsByVCSRequest) returns (GetContributorsByVCSResponse);
 
   rpc GetContributorInfo(GetContributorInfoRequest) returns (GetContributorInfoResponse);
+
+  rpc BatchGetGitHubProfiles(BatchGetGitHubProfilesRequest) returns (BatchGetGitHubProfilesResponse);
 }

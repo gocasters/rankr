@@ -36,6 +36,7 @@ type Application struct {
 	Redis              *redis.Adapter
 	CacheManager       cachemanager.CacheManager
 	Consumer           worker.Pool
+	GitHubSync         contributor.GitHubSync
 }
 
 func Setup(
@@ -44,6 +45,9 @@ func Setup(
 	postgresConn *database.Database,
 	logger *slog.Logger,
 ) (Application, error) {
+	if config.GitHubSync.Enabled && config.GitHubSync.NATSURL == "" {
+		return Application{}, fmt.Errorf("github_sync.nats_url is required when sync is enabled")
+	}
 
 	redisAdapter, err := redis.New(ctx, config.Redis)
 	if err != nil {
@@ -90,7 +94,7 @@ func Setup(
 		logger.Error("failed to initialize gRPC server", "err", err)
 		return Application{}, err
 	}
-	grpcHandler := contributorgrpc.NewHandler(contributorSvc)
+	grpcHandler := contributorgrpc.NewHandler(contributorSvc, contributorRepo)
 
 	return Application{
 		ContributorRepo:    contributorRepo,
@@ -108,6 +112,7 @@ func Setup(
 		Redis:        redisAdapter,
 		CacheManager: *cache,
 		Consumer:     pool,
+		GitHubSync:   contributor.GitHubSync{Store: contributorRepo, Fetch: contributor.NewGitHubFetcher(config.GitHubSync.Token)},
 	}, nil
 }
 
@@ -124,6 +129,11 @@ func (app Application) Start() {
 		app.Consumer.Start(ctx)
 		app.Logger.Info("consumer stopped")
 	}()
+
+	if app.Config.GitHubSync.Enabled {
+		wg.Go(func() { refreshGitHubProfiles(ctx, app.GitHubSync, app.Logger) })
+		wg.Go(func() { consumeGitHubEvents(ctx, app.Config.GitHubSync.NATSURL, app.GitHubSync, app.Logger) })
+	}
 
 	startServers(app, &wg)
 	<-ctx.Done()
