@@ -584,6 +584,7 @@ func (s *Service) refreshPublicLeaderboard(ctx context.Context, proj project.Pro
 	userScores := make(map[int]float64)
 	pageSize := int32(100)
 	offset := int32(0)
+	fetched := 0
 
 	for {
 		getLeaderboardReq := &lbscoring.GetLeaderboardRequest{
@@ -602,6 +603,7 @@ func (s *Service) refreshPublicLeaderboard(ctx context.Context, proj project.Pro
 			return
 		}
 
+		fetched += len(leaderboardRes.LeaderboardRows)
 		for _, row := range leaderboardRes.LeaderboardRows {
 			contributorID, err := strconv.Atoi(row.UserID)
 			if err != nil {
@@ -618,6 +620,16 @@ func (s *Service) refreshPublicLeaderboard(ctx context.Context, proj project.Pro
 		}
 
 		offset += pageSize
+	}
+
+	// An empty board is cached only when scoring really returned no rows;
+	// rows that all failed conversion must not replace the previous board.
+	if fetched > 0 && len(userScores) == 0 {
+		log.Error("No usable rows for public leaderboard; keeping previous cache",
+			slog.String("git_repo_id", proj.GitRepoID),
+			slog.String("timeframe", timeframe),
+			slog.Int("rows", fetched))
+		return
 	}
 
 	if err := s.redisLeaderboardRepo.SetPublicLeaderboard(ctx, projectID, timeframe, userScores, ttl); err != nil {

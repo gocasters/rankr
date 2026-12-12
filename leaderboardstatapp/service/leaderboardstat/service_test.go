@@ -250,14 +250,19 @@ func TestRefreshPublicLeaderboardWritesEmptyCacheOnlyOnCompleteFetch(t *testing.
 	for _, test := range []struct {
 		name       string
 		upstream   error
+		rows       []lbscoring.LeaderboardRow
 		wantWrites int
 	}{
 		{name: "valid empty leaderboard", wantWrites: 1},
 		{name: "upstream failure", upstream: errors.New("scoring unavailable")},
+		// Rows came back but none had a numeric ID: keep the previous board
+		// instead of replacing it with an empty one marked fresh.
+		{name: "every row unusable", rows: []lbscoring.LeaderboardRow{{UserID: "octocat", Score: 3}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			repo := &fakeRedisLB{}
-			s := Service{lbScoringClient: &fakeScoringClient{err: test.upstream}, redisLeaderboardRepo: repo}
+			scoring := &fakeScoringClient{err: test.upstream, rowsByProject: map[string][]lbscoring.LeaderboardRow{"1001": test.rows}}
+			s := Service{lbScoringClient: scoring, redisLeaderboardRepo: repo}
 			s.refreshPublicLeaderboard(context.Background(), project.ProjectItem{GitRepoID: "1001"}, 1001, "daily", time.Minute)
 			require.Len(t, repo.setTimeframes, test.wantWrites)
 		})

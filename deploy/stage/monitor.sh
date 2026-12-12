@@ -17,5 +17,7 @@ redis_host="$(address redis)"
 nats_host="$(address nats)"
 export RANKR_REDIS_ADDR="${redis_host:+$redis_host:6379}"
 export RANKR_NATS_URL="${nats_host:+nats://$nats_host:4222}"
-port="$(sed -n 's/^GATEWAY_PORT=//p' "$env_file" 2>/dev/null || true)"
-exec "${RANKR_MONITOR_BIN:-/usr/local/bin/rankr-monitor}" internal "http://127.0.0.1:${port:-8088}" "$1"
+# Ask Compose for the published address (e.g. 127.0.0.1:8088): it applies the
+# env file's quoting and any overrides, unlike parsing the file as text.
+gateway="$(docker compose --env-file "$env_file" -f "$dir/docker-compose.yml" port gateway 80 2>/dev/null || true)"
+exec "${RANKR_MONITOR_BIN:-/usr/local/bin/rankr-monitor}" internal "http://${gateway:-127.0.0.1:8088}" "$1"
