@@ -99,3 +99,31 @@ func TestSaveGitHubProfile_UpdatesKnownID(t *testing.T) {
 	require.Equal(t, "new", username)
 	require.Equal(t, "N", name)
 }
+
+// Only profiles never synced or older than the cutoff are listed, in ID
+// order after the cursor; touching a profile takes it off the list.
+func TestStaleGitHubProfilesAndTouch(t *testing.T) {
+	ctx, pool, repo := newGitHubSyncTestRepo(t)
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	_, err := pool.Exec(ctx, `
+		INSERT INTO contributors (github_id, github_username, last_github_update) VALUES
+			(10, 'never', NULL),
+			(20, 'old', $1),
+			(30, 'fresh', NOW()),
+			(NULL, 'admin', NULL)
+	`, cutoff.Add(-time.Hour))
+	require.NoError(t, err)
+
+	ids, err := repo.StaleGitHubProfiles(ctx, 0, cutoff)
+	require.NoError(t, err)
+	require.Equal(t, []int64{10, 20}, ids)
+
+	ids, err = repo.StaleGitHubProfiles(ctx, 10, cutoff)
+	require.NoError(t, err)
+	require.Equal(t, []int64{20}, ids)
+
+	require.NoError(t, repo.TouchGitHubProfile(ctx, 20))
+	ids, err = repo.StaleGitHubProfiles(ctx, 0, cutoff)
+	require.NoError(t, err)
+	require.Equal(t, []int64{10}, ids)
+}

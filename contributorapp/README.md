@@ -61,6 +61,12 @@ have no login password. An account whose username is held by another row, or
 that no longer exists on GitHub, is skipped for 24 hours instead of being
 fetched on every event.
 
+Profiles not refreshed for 7 days are refetched when the service starts and
+hourly after that. A refresh pass stops as soon as GitHub reports the rate
+limit (HTTP 429, or 403 with no requests left); an account deleted on GitHub is
+marked as checked and tried again a week later. Passes are not coordinated
+between replicas, so enable sync on one contributor replica only.
+
 Apply migration `000007_github_profile_sync.sql` before enabling the worker.
 Stage applies migrations on startup. Set `RANKR_GITHUB_SYNC_ENABLED=true` in the
 stage environment and provide `RANKR_GITHUB_PROFILE_TOKEN` there if needed for

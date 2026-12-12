@@ -17,6 +17,23 @@ type GitHubSyncConfig struct {
 	Token   string `koanf:"token"`
 }
 
+// refreshGitHubProfiles refetches profiles older than 7 days, at start and
+// then hourly. Run it on one replica only: passes are not coordinated.
+func refreshGitHubProfiles(ctx context.Context, sync *contributor.GitHubSync, store contributor.GitHubRefreshStore, log *slog.Logger) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		if err := sync.Refresh(ctx, store, time.Now()); err != nil && ctx.Err() == nil {
+			log.Warn("GitHub profile refresh failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 func consumeGitHubEvents(ctx context.Context, addr string, sync *contributor.GitHubSync, log *slog.Logger) {
 	retry := time.NewTicker(5 * time.Second)
 	defer retry.Stop()

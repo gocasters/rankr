@@ -37,6 +37,7 @@ type Application struct {
 	CacheManager       cachemanager.CacheManager
 	Consumer           worker.Pool
 	GitHubSync         *contributor.GitHubSync
+	GitHubRefreshStore contributor.GitHubRefreshStore
 }
 
 func Setup(
@@ -106,13 +107,14 @@ func Setup(
 			logger,
 			middleware,
 		),
-		GRPCServer:   contributorgrpc.New(grpcServer, grpcHandler),
-		Config:       config,
-		Logger:       logger,
-		Redis:        redisAdapter,
-		CacheManager: *cache,
-		Consumer:     pool,
-		GitHubSync:   contributor.NewGitHubSync(contributorRepo, contributor.NewGitHubFetcher(config.GitHubSync.Token)),
+		GRPCServer:         contributorgrpc.New(grpcServer, grpcHandler),
+		Config:             config,
+		Logger:             logger,
+		Redis:              redisAdapter,
+		CacheManager:       *cache,
+		Consumer:           pool,
+		GitHubSync:         contributor.NewGitHubSync(contributorRepo, contributor.NewGitHubFetcher(config.GitHubSync.Token)),
+		GitHubRefreshStore: contributorRepo,
 	}, nil
 }
 
@@ -131,6 +133,7 @@ func (app Application) Start() {
 	}()
 
 	if app.Config.GitHubSync.Enabled {
+		wg.Go(func() { refreshGitHubProfiles(ctx, app.GitHubSync, app.GitHubRefreshStore, app.Logger) })
 		wg.Go(func() { consumeGitHubEvents(ctx, app.Config.GitHubSync.NATSURL, app.GitHubSync, app.Logger) })
 	}
 

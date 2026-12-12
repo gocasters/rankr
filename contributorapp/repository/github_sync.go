@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/gocasters/rankr/contributorapp/service/contributor"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -33,5 +34,34 @@ func (repo ContributorRepo) SaveGitHubProfile(ctx context.Context, profile contr
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "contributors_github_username_key" {
 		return fmt.Errorf("%w: %s", contributor.ErrGitHubUsernameTaken, profile.Username)
 	}
+	return err
+}
+
+func (repo ContributorRepo) StaleGitHubProfiles(ctx context.Context, after int64, cutoff time.Time) ([]int64, error) {
+	rows, err := repo.PostgresSQL.Pool.Query(ctx, `
+		SELECT github_id FROM contributors
+		WHERE github_id > $1 AND (last_github_update IS NULL OR last_github_update < $2)
+		ORDER BY github_id LIMIT 100
+	`, after, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// TouchGitHubProfile marks a profile as checked without changing it, e.g. when
+// the account no longer exists on GitHub.
+func (repo ContributorRepo) TouchGitHubProfile(ctx context.Context, id int64) error {
+	_, err := repo.PostgresSQL.Pool.Exec(ctx,
+		"UPDATE contributors SET last_github_update = NOW() WHERE github_id = $1", id)
 	return err
 }

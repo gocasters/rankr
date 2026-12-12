@@ -51,11 +51,18 @@ var errGitHubAccountMissing = errors.New("GitHub account unavailable")
 // Accounts are never linked by username, so the profile is left unsynced.
 var ErrGitHubUsernameTaken = errors.New("GitHub username held by another contributor")
 
+// ErrGitHubRateLimited means the GitHub API quota is used up (HTTP 429, or
+// 403 with no requests remaining).
+var ErrGitHubRateLimited = errors.New("GitHub API rate limit reached")
+
 func NewGitHubFetcher(token string) func(context.Context, int64) (GitHubProfile, error) {
-	client := &http.Client{Timeout: 5 * time.Second}
+	return newGitHubFetcher(&http.Client{Timeout: 5 * time.Second}, "https://api.github.com", token)
+}
+
+func newGitHubFetcher(client *http.Client, baseURL, token string) func(context.Context, int64) (GitHubProfile, error) {
 	return func(ctx context.Context, id int64) (GitHubProfile, error) {
 		var profile GitHubProfile
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/user/"+strconv.FormatInt(id, 10), nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/user/"+strconv.FormatInt(id, 10), nil)
 		if err != nil {
 			return profile, err
 		}
@@ -71,6 +78,10 @@ func NewGitHubFetcher(token string) func(context.Context, int64) (GitHubProfile,
 		defer resp.Body.Close()
 		if resp.StatusCode == http.StatusNotFound {
 			return profile, errGitHubAccountMissing
+		}
+		if resp.StatusCode == http.StatusTooManyRequests ||
+			(resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") == "0") {
+			return profile, ErrGitHubRateLimited
 		}
 		if resp.StatusCode != http.StatusOK {
 			return profile, fmt.Errorf("GitHub profile lookup: HTTP %d", resp.StatusCode)
