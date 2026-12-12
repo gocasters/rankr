@@ -23,13 +23,6 @@ import (
 // code. Do setup with the real t (require.*), and put only the assertions
 // that describe the desired behaviour inside the check function.
 
-// GitHub issues for the bugs locked in this package. When an issue is fixed,
-// delete its constant together with the knownBug wrapper of its tests. Add a
-// new constant (issue number + short title) for every newly filed bug.
-const (
-	bugImportValidation = "#345 (import path validation diverges from API)"
-)
-
 type bugRecorder struct{ msgs []string }
 
 func (b *bugRecorder) Errorf(format string, args ...any) {

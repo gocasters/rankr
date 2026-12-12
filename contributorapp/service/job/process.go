@@ -5,13 +5,14 @@ import (
 	"encoding/csv"
 	"encoding/xml"
 	"fmt"
-	"github.com/xuri/excelize/v2"
 	"io"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/xuri/excelize/v2"
 )
 
 type ProcessResult struct {
@@ -235,6 +236,17 @@ func processRowsWithHeader(rows [][]string, header []string, workers, buffer int
 						Reason:       fmt.Sprintf("invalid github id: %v", err),
 						RawData:      cloneRow(r.data),
 						LastError:    err.Error(),
+						ErrType:      ErrTypeValidation,
+					}
+					continue
+				}
+
+				if id <= 0 {
+					failChan <- FailRecord{
+						RecordNumber: r.rowNumber,
+						Reason:       "invalid github id: must be a positive number",
+						RawData:      cloneRow(r.data),
+						LastError:    "must be a positive number",
 						ErrType:      ErrTypeValidation,
 					}
 					continue

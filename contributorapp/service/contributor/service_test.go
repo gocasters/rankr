@@ -502,7 +502,7 @@ func TestUpsert_RepoErrorMapping(t *testing.T) {
 			Return(nil, errors.New("db down")).Once()
 
 		svc := newTestService(repo)
-		_, err := svc.Upsert(context.Background(), UpsertContributorRequest{GitHubUsername: "alice01"})
+		_, err := svc.Upsert(context.Background(), UpsertContributorRequest{GitHubUsername: "alice01", PrivacyMode: PrivacyModeReal})
 		require.Error(t, err)
 
 		eResp, ok := err.(errmsg.ErrorResponse)
@@ -519,7 +519,7 @@ func TestUpsert_RepoErrorMapping(t *testing.T) {
 			Return(nil, errors.New("boom")).Once()
 
 		svc := newTestService(repo)
-		_, err := svc.Upsert(context.Background(), UpsertContributorRequest{GitHubUsername: "alice01"})
+		_, err := svc.Upsert(context.Background(), UpsertContributorRequest{GitHubUsername: "alice01", PrivacyMode: PrivacyModeReal})
 		require.Error(t, err)
 
 		eResp, ok := err.(errmsg.ErrorResponse)
@@ -536,7 +536,7 @@ func TestUpsert_RepoErrorMapping(t *testing.T) {
 			Return(nil, errors.New("boom")).Once()
 
 		svc := newTestService(repo)
-		_, err := svc.Upsert(context.Background(), UpsertContributorRequest{GitHubUsername: "alice01"})
+		_, err := svc.Upsert(context.Background(), UpsertContributorRequest{GitHubUsername: "alice01", PrivacyMode: PrivacyModeReal})
 		require.Error(t, err)
 
 		eResp, ok := err.(errmsg.ErrorResponse)
