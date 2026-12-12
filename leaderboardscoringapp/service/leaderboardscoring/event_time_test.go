@@ -1,0 +1,62 @@
+package leaderboardscoring
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/gocasters/rankr/pkg/logger"
+	"github.com/stretchr/testify/require"
+)
+
+type recordingCache struct{ keys []string }
+
+func (c *recordingCache) UpsertScores(_ context.Context, s *UpsertScore, _ Timeframe) error {
+	c.keys = append(c.keys, s.Keys...)
+	return nil
+}
+
+func (c *recordingCache) GetLeaderboard(context.Context, *LeaderboardQuery) (LeaderboardQueryResult, error) {
+	return LeaderboardQueryResult{}, nil
+}
+
+type recordingPublisher struct{ events []ProcessedScoreEvent }
+
+func (p *recordingPublisher) Publish(_ context.Context, _ string, data []byte) error {
+	var e ProcessedScoreEvent
+	if err := json.Unmarshal(data, &e); err != nil {
+		return err
+	}
+	p.events = append(p.events, e)
+	return nil
+}
+
+// A late or replayed event is scored in the periods it happened in, not in the
+// periods it was processed in (stage put October events into December days).
+func TestProcessScoreEventBucketsByEventTime(t *testing.T) {
+	require.NoError(t, logger.Init(logger.Config{Level: "error"}))
+	at := time.Date(2025, 3, 4, 12, 0, 0, 0, time.Local)
+	cache, pub := &recordingCache{}, &recordingPublisher{}
+	s := NewService(nil, cache, pub, "processed", NewValidator(), newScorer(nil))
+
+	req := &EventRequest{
+		ID: "evt-1", UserID: "7", EventName: PullRequestClosed.String(),
+		RepositoryID: 42, RepositoryName: "repo", Timestamp: at.UTC(),
+		Payload: PullRequestClosedPayload{UserID: 7, PrID: 1, Merged: true},
+	}
+	require.NoError(t, s.ProcessScoreEvent(context.Background(), req))
+
+	require.Subset(t, cache.keys, []string{
+		"leaderboard:42:all_time",
+		"leaderboard:42:yearly:2025",
+		"leaderboard:42:monthly:2025-03",
+		"leaderboard:42:weekly:2025-W10",
+		"leaderboard:42:daily:2025-03-04",
+		"leaderboard:global:daily:2025-03-04",
+	})
+	require.NotEmpty(t, pub.events)
+	for _, e := range pub.events {
+		require.True(t, at.Equal(e.Timestamp), "processed event keeps the event time, got %s", e.Timestamp)
+	}
+}
