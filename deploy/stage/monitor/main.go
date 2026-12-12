@@ -135,10 +135,15 @@ func natsFindings(ctx context.Context, natsURL, rawConsumer string, maxLag uint6
 	}
 	processed := topicsname.StreamNameLeaderboardscoringProcessedEvents
 	consumers := [][2]string{{processed, "batch-processor"}}
-	if rawConsumer != "" {
-		consumers = append(consumers, [2]string{topicsname.StreamNameRawEvents, rawConsumer})
-	}
 	var findings []string
+	if rawConsumer != "" {
+		// rankr_raw_events is the subject; the stream name (EVENTS_STREAM) is set by webhook config.
+		if raw, err := js.StreamNameBySubject(ctx, topicsname.StreamNameRawEvents); err == nil {
+			consumers = append(consumers, [2]string{raw, rawConsumer})
+		} else {
+			findings = append(findings, "NATS consumer lag: cannot inspect "+rawConsumer)
+		}
+	}
 	for _, entry := range consumers {
 		consumer, err := js.Consumer(ctx, entry[0], entry[1])
 		if err != nil {

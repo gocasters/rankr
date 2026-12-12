@@ -71,3 +71,44 @@ func TestNATSReportsOutstandingMessagesAndCountsOnlyDLQSubject(t *testing.T) {
 		"NATS DLQ size: 1 processed score events",
 	}, natsFindings(t.Context(), srv.ClientURL(), "", 1))
 }
+
+func TestNATSFindsRawConsumerByStreamSubject(t *testing.T) {
+	srv, err := server.NewServer(&server.Options{
+		Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(),
+	})
+	require.NoError(t, err)
+	go srv.Start()
+	t.Cleanup(func() { srv.Shutdown(); srv.WaitForShutdown() })
+	require.True(t, srv.ReadyForConnections(5*time.Second))
+	conn, err := nats.Connect(srv.ClientURL(), nats.Timeout(probeTimeout))
+	require.NoError(t, err)
+	t.Cleanup(conn.Close)
+	js, err := jetstream.New(conn)
+	require.NoError(t, err)
+	processed, err := js.CreateStream(t.Context(), jetstream.StreamConfig{
+		Name:     topicsname.StreamNameLeaderboardscoringProcessedEvents,
+		Subjects: []string{topicsname.TopicProcessedScoreEvents, topicsname.TopicProcessedScoreEventsDLQ},
+	})
+	require.NoError(t, err)
+	_, err = processed.CreateOrUpdateConsumer(t.Context(), jetstream.ConsumerConfig{
+		Durable: "batch-processor", AckPolicy: jetstream.AckExplicitPolicy,
+		FilterSubject: topicsname.TopicProcessedScoreEvents,
+	})
+	require.NoError(t, err)
+	// The webhook service names the stream EVENTS_STREAM; rankr_raw_events is its subject.
+	raw, err := js.CreateStream(t.Context(), jetstream.StreamConfig{
+		Name: "EVENTS_STREAM", Subjects: []string{topicsname.StreamNameRawEvents},
+	})
+	require.NoError(t, err)
+	_, err = raw.CreateOrUpdateConsumer(t.Context(), jetstream.ConsumerConfig{
+		Durable: "scoring", AckPolicy: jetstream.AckExplicitPolicy,
+	})
+	require.NoError(t, err)
+	for range 2 {
+		_, err := js.Publish(t.Context(), topicsname.StreamNameRawEvents, []byte("test"))
+		require.NoError(t, err)
+	}
+	require.Equal(t, []string{
+		"NATS consumer lag: scoring has 2 outstanding (limit 1)",
+	}, natsFindings(t.Context(), srv.ClientURL(), "scoring", 1))
+}
