@@ -97,7 +97,19 @@ func checkID(value interface{}) error {
 
 func (v Validator) ValidateUpsertContributorRequest(req UpsertContributorRequest) error {
 	if err := validation.ValidateStruct(&req,
-		validation.Field(&req.GitHubUsername, validation.Required.Error(ErrValidationRequired))); err != nil {
+		validation.Field(
+			&req.GitHubUsername,
+			validation.Required.Error(ErrValidationRequired),
+		),
+		validation.Field(
+			&req.PrivacyMode,
+			validation.Required.Error(ErrValidationRequired),
+			validation.In(
+				PrivacyModeReal,
+				PrivacyModeAnonymous,
+			).Error(ErrValidationEnumPrivacy),
+		),
+	); err != nil {
 		return validator.NewError(err, validator.Flat, "invalid request")
 	}
 
