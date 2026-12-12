@@ -9,73 +9,147 @@ import (
 	"github.com/gocasters/rankr/contributorapp/service/contributor"
 	"github.com/gocasters/rankr/pkg/cachemanager"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
 )
 
 type importTestJobRepo struct {
-	Repository
+	mock.Mock
 	job Job
 }
 
+func (r *importTestJobRepo) CreateJob(
+	ctx context.Context,
+	job Job,
+) (uint, error) {
+	args := r.Called(ctx, job)
+	return args.Get(0).(uint), args.Error(1)
+}
+
+func (r *importTestJobRepo) GetJobByIdempotencyKey(
+	ctx context.Context,
+	key string,
+) (*Job, error) {
+	args := r.Called(ctx, key)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*Job), args.Error(1)
+}
+
+func (r *importTestJobRepo) GetJobByFileHash(
+	ctx context.Context,
+	fileHash string,
+) (*Job, error) {
+	args := r.Called(ctx, fileHash)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*Job), args.Error(1)
+}
+
 func (r *importTestJobRepo) GetJobByID(
-	_ context.Context,
-	_ uint,
+	ctx context.Context,
+	id uint,
 ) (Job, error) {
-	return r.job, nil
+	args := r.Called(ctx, id)
+	if args.Get(0) == nil {
+		return Job{}, args.Error(1)
+	}
+	return args.Get(0).(Job), args.Error(1)
 }
 
 func (r *importTestJobRepo) UpdateStatus(
-	_ context.Context,
-	_ uint,
+	ctx context.Context,
+	id uint,
 	status Status,
 ) error {
-	r.job.Status = status
-	return nil
+	args := r.Called(ctx, id, status)
+	if args.Error(0) == nil {
+		r.job.Status = status
+	}
+	return args.Error(0)
 }
 
 func (r *importTestJobRepo) UpdateJob(
-	_ context.Context,
-	j Job,
+	ctx context.Context,
+	job Job,
 ) error {
-	r.job = j
-	return nil
+	args := r.Called(ctx, job)
+	if args.Error(0) == nil {
+		r.job = job
+	}
+	return args.Error(0)
 }
 
 type importTestFailRepo struct {
-	FailRepository
+	mock.Mock
 	records []FailRecord
 }
 
 func (r *importTestFailRepo) Create(
-	_ context.Context,
+	ctx context.Context,
 	record FailRecord,
 ) error {
-	r.records = append(r.records, record)
-	return nil
+	args := r.Called(ctx, record)
+
+	if args.Error(0) == nil {
+		r.records = append(r.records, record)
+	}
+
+	return args.Error(0)
+}
+
+func (r *importTestFailRepo) GetByJobID(
+	ctx context.Context,
+	jobID uint,
+) ([]FailRecord, error) {
+	args := r.Called(ctx, jobID)
+
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+
+	return args.Get(0).([]FailRecord), args.Error(1)
 }
 
 type importTestContributorRepo struct {
 	contributor.Repository
+	mock.Mock
+
 	created []contributor.Contributor
 	lookups []string
 }
 
 func (r *importTestContributorRepo) GetContributorByGitHubUsername(
-	_ context.Context,
+	ctx context.Context,
 	username string,
 ) (*contributor.Contributor, error) {
+	args := r.Called(ctx, username)
+
 	r.lookups = append(r.lookups, username)
-	return nil, contributor.ErrNotFoundGithubUsername
+
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+
+	return args.Get(0).(*contributor.Contributor), args.Error(1)
 }
 
 func (r *importTestContributorRepo) CreateContributor(
-	_ context.Context,
+	ctx context.Context,
 	c contributor.Contributor,
 ) (*contributor.Contributor, error) {
-	c.ID = int64(len(r.created) + 1)
+	args := r.Called(ctx, c)
+
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+
 	r.created = append(r.created, c)
-	return &c, nil
+
+	return args.Get(0).(*contributor.Contributor), args.Error(1)
 }
 
 func TestProcessJob_ImportValidation(t *testing.T) {
@@ -158,8 +232,79 @@ func TestProcessJob_ImportValidation(t *testing.T) {
 				},
 			}
 
+			jobRepo.On(
+				"GetJobByID",
+				mock.Anything,
+				uint(1),
+			).Return(jobRepo.job, nil).Once()
+
+			jobRepo.On(
+				"UpdateStatus",
+				mock.Anything,
+				uint(1),
+				Processing,
+			).Return(nil).Once()
+
+			jobRepo.On(
+				"UpdateJob",
+				mock.Anything,
+				mock.Anything,
+			).Return(nil).Once()
+
 			failRepo := &importTestFailRepo{}
+			failRepo.On(
+				"Create",
+				mock.Anything,
+				mock.MatchedBy(func(record FailRecord) bool {
+					return record.JobID == 1 &&
+						record.ErrType == ErrTypeValidation
+				}),
+			).Return(nil).Times(3)
+
 			contributorRepo := &importTestContributorRepo{}
+			contributorRepo.On(
+				"GetContributorByGitHubUsername",
+				mock.Anything,
+				"alice01",
+			).Return(
+				nil,
+				contributor.ErrNotFoundGithubUsername,
+			).Once()
+
+			contributorRepo.On(
+				"GetContributorByGitHubUsername",
+				mock.Anything,
+				"carol03",
+			).Return(
+				nil,
+				contributor.ErrNotFoundGithubUsername,
+			).Once()
+
+			contributorRepo.On(
+				"CreateContributor",
+				mock.Anything,
+				mock.MatchedBy(func(c contributor.Contributor) bool {
+					return c.GitHubUsername == "alice01" &&
+						c.GitHubID == 101 &&
+						c.PrivacyMode == contributor.PrivacyModeReal
+				}),
+			).Return(
+				&contributor.Contributor{ID: 1},
+				nil,
+			).Once()
+
+			contributorRepo.On(
+				"CreateContributor",
+				mock.Anything,
+				mock.MatchedBy(func(c contributor.Contributor) bool {
+					return c.GitHubUsername == "carol03" &&
+						c.GitHubID == 103 &&
+						c.PrivacyMode == contributor.PrivacyModeAnonymous
+				}),
+			).Return(
+				&contributor.Contributor{ID: 2},
+				nil,
+			).Once()
 
 			contributorSvc := contributor.NewService(
 				contributorRepo,
@@ -191,6 +336,7 @@ func TestProcessJob_ImportValidation(t *testing.T) {
 			assert.Equal(t, 2, jobRepo.job.SuccessCount)
 			assert.Equal(t, 3, jobRepo.job.FailCount)
 			assert.Equal(t, PartialSuccess, jobRepo.job.Status)
+			jobRepo.AssertExpectations(t)
 
 			// Failed records
 			require.Len(t, failRepo.records, 3)
@@ -208,6 +354,7 @@ func TestProcessJob_ImportValidation(t *testing.T) {
 			}
 
 			assert.ElementsMatch(t, []int{2, 4, 5}, failedRows)
+			failRepo.AssertExpectations(t)
 
 			// Created contributors
 			require.Len(t, contributorRepo.created, 2)
@@ -233,6 +380,8 @@ func TestProcessJob_ImportValidation(t *testing.T) {
 				[]string{"alice01", "carol03"},
 				contributorRepo.lookups,
 			)
+
+			contributorRepo.AssertExpectations(t)
 		})
 	}
 }
