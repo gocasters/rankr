@@ -599,7 +599,7 @@ func (s *Service) refreshPublicLeaderboard(ctx context.Context, proj project.Pro
 				slog.String("git_repo_id", proj.GitRepoID),
 				slog.String("timeframe", timeframe),
 				slog.String("error", err.Error()))
-			break
+			return
 		}
 
 		for _, row := range leaderboardRes.LeaderboardRows {
@@ -618,14 +618,6 @@ func (s *Service) refreshPublicLeaderboard(ctx context.Context, proj project.Pro
 		}
 
 		offset += pageSize
-	}
-
-	if len(userScores) == 0 {
-		log.Warn("No scores found for project",
-			slog.String("git_repo_id", proj.GitRepoID),
-			slog.String("name", proj.Name),
-			slog.String("timeframe", timeframe))
-		return
 	}
 
 	if err := s.redisLeaderboardRepo.SetPublicLeaderboard(ctx, projectID, timeframe, userScores, ttl); err != nil {

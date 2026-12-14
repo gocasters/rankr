@@ -6,28 +6,34 @@ import (
 )
 
 // GetYear returns current year as string (e.g., "2025")
-func GetYear() string {
-	now := time.Now()
-	return fmt.Sprintf("%d", now.Year())
-}
+func GetYear() string { return YearOf(time.Now()) }
 
 // GetMonth returns current year-month as string (e.g., "2025-11")
-func GetMonth() string {
-	now := time.Now()
-	return fmt.Sprintf("%d-%02d", now.Year(), now.Month())
-}
+func GetMonth() string { return MonthOf(time.Now()) }
 
 // GetWeek returns current ISO week as string (e.g., "2025-W44")
-func GetWeek() string {
-	now := time.Now()
-	year, week := now.ISOWeek()
+func GetWeek() string { return WeekOf(time.Now()) }
+
+// GetDay returns current date as string (e.g., "2025-11-02")
+func GetDay() string { return DayOf(time.Now()) }
+
+// YearOf, MonthOf, WeekOf and DayOf return the period of t in local time,
+// the same zone the Get* readers use.
+func YearOf(t time.Time) string { return fmt.Sprintf("%d", t.Local().Year()) }
+
+func MonthOf(t time.Time) string {
+	t = t.Local()
+	return fmt.Sprintf("%d-%02d", t.Year(), t.Month())
+}
+
+func WeekOf(t time.Time) string {
+	year, week := t.Local().ISOWeek()
 	return fmt.Sprintf("%d-W%02d", year, week)
 }
 
-// GetDay returns current date as string (e.g., "2025-11-02")
-func GetDay() string {
-	now := time.Now()
-	return fmt.Sprintf("%d-%02d-%02d", now.Year(), now.Month(), now.Day())
+func DayOf(t time.Time) string {
+	t = t.Local()
+	return fmt.Sprintf("%d-%02d-%02d", t.Year(), t.Month(), t.Day())
 }
 
 // CalculateEndOfPeriod returns the expiration time for a given timeframe

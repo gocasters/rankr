@@ -280,24 +280,44 @@ func TestCSV_OverflowGithubID_PerRow(t *testing.T) {
 	assert.Equal(t, int64(101), recordByRow(t, res, 2).GithubID)
 }
 
-// KNOWN BUG #345 (bugImportValidation): the parser accepts github_id <= 0 (ParseInt
-// has no lower bound) although the create/update API rejects negative ids.
-// Expected: a non-positive github_id fails its row as a validation error.
-func TestKnownBug_CSV_NegativeGithubID_Accepted(t *testing.T) {
-	f := writeTempCSV(t, fullHeader+
-		"-5,neg001,Negative,,,real,neg@example.com\n"+
-		"101,ok001,Ok,,,real,ok@example.com\n")
+func TestCSV_NonPositiveGithubID_PerRow(t *testing.T) {
+	tests := []struct {
+		name string
+		id   string
+	}{
+		{"negative github id", "-5"},
+		{"zero github id", "0"},
+	}
 
-	res, err := newTestCSVProcess(2, 2).Process(f)
-	require.NoError(t, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := writeTempCSV(t, fullHeader+
+				tt.id+",bad001,Bad,,,real,bad@example.com\n"+
+				"101,ok001,Ok,,,real,ok@example.com\n")
 
-	knownBug(t, bugImportValidation, func(a *assert.Assertions) {
-		a.Equal(1, res.Success, "only the valid row may succeed")
-		if a.Len(res.FailRecords, 1, "the negative github_id row must fail") {
-			a.Equal(1, res.FailRecords[0].RecordNumber)
-			a.Equal(ErrTypeValidation, res.FailRecords[0].ErrType)
-		}
-	})
+			res, err := newTestCSVProcess(2, 2).Process(f)
+
+			require.NoError(t, err)
+
+			assert.Equal(t, 2, res.Total)
+			assert.Equal(t, 1, res.Success)
+			assert.Equal(t, 1, res.Fail)
+
+			require.Len(t, res.FailRecords, 1)
+
+			fr := res.FailRecords[0]
+
+			assert.Equal(t, 1, fr.RecordNumber)
+			assert.Equal(t, ErrTypeValidation, fr.ErrType)
+			assert.Equal(t, tt.id, fr.RawData[0])
+
+			assert.Equal(
+				t,
+				int64(101),
+				recordByRow(t, res, 2).GithubID,
+			)
+		})
+	}
 }
 
 // C6 (P0): V3 lock (Q3-a decision) — a row shorter than the header aborts the
@@ -854,4 +874,52 @@ func TestXLSX_WorksheetTruncatedAfterEmail_FailsWholeFile(t *testing.T) {
 	require.Error(t, err, "a truncated worksheet must abort the file, not import partial rows")
 	assert.Contains(t, err.Error(), "failed read row")
 	assert.Equal(t, ProcessResult{}, res, "zero result on structural error")
+}
+
+func TestXLSX_NonPositiveGithubID_PerRow(t *testing.T) {
+	tests := []struct {
+		name string
+		id   string
+	}{
+		{"negative github id", "-5"},
+		{"zero github id", "0"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := writeTempXLSX(t, [][]string{
+				{"github_id", "github_username", "privacy_mode", "email"},
+				{tt.id, "bad001", "real", "bad@example.com"},
+				{"101", "ok001", "real", "ok@example.com"},
+			})
+
+			res, err := XLSXProcess{
+				workers: 2,
+				buffer:  2,
+			}.Process(f)
+
+			require.NoError(t, err)
+
+			assert.Equal(t, 2, res.Total)
+			assert.Equal(t, 1, res.Success)
+			assert.Equal(t, 1, res.Fail)
+
+			require.Len(t, res.FailRecords, 1)
+
+			fr := res.FailRecords[0]
+
+			assert.Equal(t, 1, fr.RecordNumber)
+			assert.Equal(t, ErrTypeValidation, fr.ErrType)
+			assert.Equal(t, tt.id, fr.RawData[0])
+			assert.Contains(t, fr.Reason, "must be a positive number")
+
+			assert.Equal(
+				t,
+				int64(101),
+				recordByRow(t, res, 2).GithubID,
+			)
+
+			assertCountersConsistent(t, res)
+		})
+	}
 }

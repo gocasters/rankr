@@ -1,0 +1,32 @@
+name: Public uptime
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: vars.RANKR_MONITOR_URL != '' && vars.RANKR_MONITOR_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build public probe
+        run: go build -o "$RUNNER_TEMP/rankr-monitor" ./deploy/stage/monitor
+      - name: Check public routes
+        env:
+          BASE_URL: ${{ vars.RANKR_MONITOR_URL }}
+          PROJECT_ID: ${{ vars.RANKR_MONITOR_PROJECT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.RANKR_MONITOR_TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.RANKR_MONITOR_TELEGRAM_CHAT_ID }}
+          TELEGRAM_THREAD_ID: ${{ secrets.RANKR_MONITOR_TELEGRAM_THREAD_ID }}
+        run: '"$RUNNER_TEMP/rankr-monitor" external "$BASE_URL" "$PROJECT_ID"'

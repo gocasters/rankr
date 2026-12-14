@@ -245,3 +245,21 @@ func TestSetPublicLeaderboard_DailyFirstForAllProjects(t *testing.T) {
 	assert.Equal(t, "1001", *scoring.requests[0].ProjectID)
 	assert.Equal(t, "2002", *scoring.requests[1].ProjectID)
 }
+
+func TestRefreshPublicLeaderboardWritesEmptyCacheOnlyOnCompleteFetch(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		upstream   error
+		wantWrites int
+	}{
+		{name: "valid empty leaderboard", wantWrites: 1},
+		{name: "upstream failure", upstream: errors.New("scoring unavailable")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repo := &fakeRedisLB{}
+			s := Service{lbScoringClient: &fakeScoringClient{err: test.upstream}, redisLeaderboardRepo: repo}
+			s.refreshPublicLeaderboard(context.Background(), project.ProjectItem{GitRepoID: "1001"}, 1001, "daily", time.Minute)
+			require.Len(t, repo.setTimeframes, test.wantWrites)
+		})
+	}
+}

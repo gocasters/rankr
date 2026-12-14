@@ -11,6 +11,7 @@ import (
 
 	"log/slog"
 
+	"github.com/gocasters/rankr/pkg/leaderboardcache"
 	"github.com/gocasters/rankr/pkg/logger"
 	"github.com/redis/go-redis/v9"
 )
@@ -83,7 +84,7 @@ func (r *RedisLeaderboardRepository) SetPublicLeaderboard(ctx context.Context, p
 	log := logger.L()
 	cacheKey := fmt.Sprintf("public_leaderboard:project:%d:timeframe:%s", projectID, timeframe)
 
-	pipe := r.client.Pipeline()
+	pipe := r.client.TxPipeline()
 
 	pipe.Del(ctx, cacheKey)
 
@@ -96,6 +97,9 @@ func (r *RedisLeaderboardRepository) SetPublicLeaderboard(ctx context.Context, p
 	}
 
 	pipe.Expire(ctx, cacheKey, ttl)
+	if timeframe == "daily" {
+		pipe.Set(ctx, leaderboardcache.FreshnessKey(uint64(projectID)), "1", ttl)
+	}
 
 	_, err := pipe.Exec(ctx)
 	if err != nil {

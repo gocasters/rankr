@@ -386,7 +386,6 @@ func TestValidatePassword_OldNewBoundary(t *testing.T) {
 }
 
 // A12 (P0): upsert (the CSV import path) requires github_username.
-// What it should ALSO reject is in TestKnownBug_ValidateUpsert_PrivacyMode.
 func TestValidateUpsert_Minimal(t *testing.T) {
 	v := NewValidator()
 
@@ -409,34 +408,45 @@ func TestValidateUpsert_Minimal(t *testing.T) {
 	})
 }
 
-// KNOWN BUG #345 (bugImportValidation): ValidateUpsertContributorRequest checks only
-// github_username, so the CSV/XLSX import path accepts any privacy_mode. The
-// DB column is privacy_mode_enum, so such a row later fails as an UNEXPECTED
-// database error instead of a per-row validation error. Expected: the import
-// path enforces the same enum as create/update (see A1/A2).
-func TestKnownBug_ValidateUpsert_PrivacyMode(t *testing.T) {
+func TestValidateUpsert_PrivacyMode(t *testing.T) {
 	v := NewValidator()
-	invalid := []PrivacyMode{"TOTALLY_INVALID", "REAL", "yes"}
 
-	errs := make(map[PrivacyMode]error, len(invalid))
-	for _, p := range invalid {
-		errs[p] = v.ValidateUpsertContributorRequest(UpsertContributorRequest{
-			GitHubID: 1, GitHubUsername: "alice01", PrivacyMode: p,
-		})
+	tests := []struct {
+		name    string
+		privacy PrivacyMode
+		wantErr bool
+	}{
+		{"real accepted", PrivacyModeReal, false},
+		{"anonymous accepted", PrivacyModeAnonymous, false},
+		{"empty rejected", "", true},
+		{"uppercase rejected", "REAL", true},
+		{"arbitrary value rejected", "yes", true},
+		{"invalid value rejected", "TOTALLY_INVALID", true},
 	}
 
-	knownBug(t, bugImportValidation, func(a *assert.Assertions) {
-		for p, err := range errs {
-			a.Error(err, "upsert must reject privacy_mode %q exactly like create/update", p)
-		}
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := v.ValidateUpsertContributorRequest(
+				UpsertContributorRequest{
+					GitHubID:       1,
+					GitHubUsername: "alice01",
+					PrivacyMode:    tt.privacy,
+				},
+			)
+
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
 }
 
-// KNOWN BUG #348 (bugValidationMessages): two validation messages describe the
-// wrong rule — github_id < 1 reports "must be 'public' or 'private'", and a
-// too-long display_name reports "between 3 and 100 characters" although 0..2
-// characters are accepted. Expected: each message describes its own rule.
-func TestKnownBug_ValidationMessages(t *testing.T) {
+// Regression test for issue #348: validation messages
+// must accurately describe their corresponding rules.
+func TestValidationMessages(t *testing.T) {
 	v := NewValidator()
 	ctx := context.Background()
 
@@ -450,12 +460,14 @@ func TestKnownBug_ValidationMessages(t *testing.T) {
 	errName := v.ValidateCreateContributorRequest(ctx, longName)
 	require.Error(t, errName)
 
-	knownBug(t, bugValidationMessages, func(a *assert.Assertions) {
-		a.NotContains(errID.Error(), "public",
-			"github_id error must describe the positive-number rule, not a privacy/visibility enum")
-		a.NotContains(errName.Error(), "between 3 and",
-			"display_name accepts 0..100 characters; the message must not claim a minimum of 3")
-	})
+	assert.NotContains(t, errID.Error(), "public",
+		"github_id error must describe the positive-number rule, not a privacy/visibility enum")
+
+	assert.NotContains(t, errName.Error(), "between 3 and",
+		"display_name accepts 0..100 characters; the message must not claim a minimum of 3")
+
+	assert.Contains(t, errID.Error(), "must be a positive number")
+	assert.Contains(t, errName.Error(), "must be at most 100 characters")
 }
 
 // A13 (P2): UpdateProfileRequest must never grow a password field
