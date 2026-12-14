@@ -386,7 +386,6 @@ func TestValidatePassword_OldNewBoundary(t *testing.T) {
 }
 
 // A12 (P0): upsert (the CSV import path) requires github_username.
-// What it should ALSO reject is in TestKnownBug_ValidateUpsert_PrivacyMode.
 func TestValidateUpsert_Minimal(t *testing.T) {
 	v := NewValidator()
 
@@ -409,27 +408,40 @@ func TestValidateUpsert_Minimal(t *testing.T) {
 	})
 }
 
-// KNOWN BUG #345 (bugImportValidation): ValidateUpsertContributorRequest checks only
-// github_username, so the CSV/XLSX import path accepts any privacy_mode. The
-// DB column is privacy_mode_enum, so such a row later fails as an UNEXPECTED
-// database error instead of a per-row validation error. Expected: the import
-// path enforces the same enum as create/update (see A1/A2).
-func TestKnownBug_ValidateUpsert_PrivacyMode(t *testing.T) {
+func TestValidateUpsert_PrivacyMode(t *testing.T) {
 	v := NewValidator()
-	invalid := []PrivacyMode{"TOTALLY_INVALID", "REAL", "yes"}
 
-	errs := make(map[PrivacyMode]error, len(invalid))
-	for _, p := range invalid {
-		errs[p] = v.ValidateUpsertContributorRequest(UpsertContributorRequest{
-			GitHubID: 1, GitHubUsername: "alice01", PrivacyMode: p,
-		})
+	tests := []struct {
+		name    string
+		privacy PrivacyMode
+		wantErr bool
+	}{
+		{"real accepted", PrivacyModeReal, false},
+		{"anonymous accepted", PrivacyModeAnonymous, false},
+		{"empty rejected", "", true},
+		{"uppercase rejected", "REAL", true},
+		{"arbitrary value rejected", "yes", true},
+		{"invalid value rejected", "TOTALLY_INVALID", true},
 	}
 
-	knownBug(t, bugImportValidation, func(a *assert.Assertions) {
-		for p, err := range errs {
-			a.Error(err, "upsert must reject privacy_mode %q exactly like create/update", p)
-		}
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := v.ValidateUpsertContributorRequest(
+				UpsertContributorRequest{
+					GitHubID:       1,
+					GitHubUsername: "alice01",
+					PrivacyMode:    tt.privacy,
+				},
+			)
+
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
 }
 
 // Regression test for issue #348: validation messages
