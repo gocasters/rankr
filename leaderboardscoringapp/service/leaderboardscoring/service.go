@@ -97,7 +97,7 @@ func (s *Service) applyAward(ctx context.Context, req *EventRequest, award Award
 
 	// Update Redis leaderboard (real-time) for all timeframes
 	for _, tf := range Timeframes {
-		keys := s.generateKeys(strconv.FormatUint(req.RepositoryID, 10), tf)
+		keys := s.generateKeys(strconv.FormatUint(req.RepositoryID, 10), tf, req.Timestamp)
 
 		upsertScore := UpsertScore{
 			Keys:   keys,
@@ -115,7 +115,7 @@ func (s *Service) applyAward(ctx context.Context, req *EventRequest, award Award
 		UserID:    award.UserID,
 		EventName: EventName(req.EventName),
 		Score:     award.Points,
-		Timestamp: time.Now().UTC(),
+		Timestamp: req.Timestamp.UTC(), // event time, so replays land in the right period
 	}
 
 	dataMsg, mErr := json.Marshal(pse)
@@ -370,15 +370,17 @@ func getSnapshotKeys(projectIDs []string) []string {
 // leaderboard:global:yearly:{year}
 // leaderboard:global:monthly:{year}-{month}
 // leaderboard:global:weekly:{year}-W{week_number}
-// leaderboard:global:daily:{year}-{week_number}-{day_number}
+// leaderboard:global:daily:{year}-{month}-{day}
 
 // Per-Project Leaderboards
 // leaderboard:{project_id}:all_time
 // leaderboard:{project_id}:yearly:{year}
 // leaderboard:{project_id}:monthly:{year}-{month}
 // leaderboard:{project_id}:weekly:{year}-W{week_number}
-// leaderboard:{project_id}:daily:{year}-{week_number}-{day_number}
-func (s *Service) generateKeys(projectID string, timeframe Timeframe) []string {
+// leaderboard:{project_id}:daily:{year}-{month}-{day}
+// generateKeys buckets by the event time at, not the processing time: a late or
+// replayed event belongs to the periods it happened in.
+func (s *Service) generateKeys(projectID string, timeframe Timeframe, at time.Time) []string {
 	keyMap := make(map[string]struct{})
 	addKey := func(key string) {
 		if _, exists := keyMap[key]; !exists {
@@ -393,16 +395,16 @@ func (s *Service) generateKeys(projectID string, timeframe Timeframe) []string {
 		addKey(getGlobalLeaderboardKey(AllTime, ""))
 		addKey(getPerProjectLeaderboardKey(projectID, AllTime, ""))
 	case Yearly:
-		period = timettl.GetYear()
+		period = timettl.YearOf(at)
 		tf = Yearly
 	case Monthly:
-		period = timettl.GetMonth()
+		period = timettl.MonthOf(at)
 		tf = Monthly
 	case Weekly:
-		period = timettl.GetWeek()
+		period = timettl.WeekOf(at)
 		tf = Weekly
 	case Daily:
-		period = timettl.GetDay()
+		period = timettl.DayOf(at)
 		tf = Daily
 	}
 
