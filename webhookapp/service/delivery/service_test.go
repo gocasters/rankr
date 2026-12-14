@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -141,4 +142,71 @@ func signPayload(secret, payload []byte) string {
 	mac := hmac.New(sha256.New, secret)
 	_, _ = mac.Write(payload)
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+// sigMatches independently decides whether the header is a valid signature.
+func sigMatches(secret, payload []byte, header string) bool {
+	raw, ok := strings.CutPrefix(header, "sha256=")
+	if !ok {
+		return false
+	}
+	got, err := hex.DecodeString(raw)
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write(payload)
+	return hmac.Equal(got, mac.Sum(nil))
+}
+
+func FuzzVerifyEvent(f *testing.F) {
+	secret := []byte("rankr-webhook-test-secret")
+	const maxEventSize int64 = 4096
+
+	valid := []byte(`{"action":"opened","number":1}`)
+	atMax := bytes.Repeat([]byte("a"), int(maxEventSize))
+	overMax := bytes.Repeat([]byte("a"), int(maxEventSize)+1)
+
+	// sign=true: fuzzer reaches the success path with arbitrary payloads.
+	f.Add(valid, "12345", "pull_request", "delivery-uid-1", "", true)
+	f.Add([]byte{}, "12345", "ping", "delivery-uid-2", "", true)
+	f.Add(atMax, "12345", "push", "delivery-uid-3", "", true)
+	f.Add(overMax, "12345", "push", "delivery-uid-4", "", true)
+
+	// sign=false: malformed / wrong signatures.
+	for _, sig := range []string{
+		"", "sha256=", "sha256=0000", "sha1=abcdef", "sha256=zz",
+		"sha256=" + strings.Repeat("0", 64),
+		strings.ToUpper(signPayload(secret, valid)),
+		signPayload([]byte("other-secret"), valid),
+	} {
+		f.Add(valid, "12345", "pull_request", "delivery-uid-5", sig, false)
+	}
+	f.Add(valid, "", "", "", signPayload(secret, valid), false)
+
+	svc := &Service{githubHmacSecret: secret, githubMaxEventSize: maxEventSize}
+
+	f.Fuzz(func(t *testing.T, payload []byte, hookID, eventName, deliveryUID, hubSig256 string, sign bool) {
+		if sign {
+			hubSig256 = signPayload(secret, payload)
+		}
+
+		event, err := svc.VerifyEvent(bytes.NewReader(payload), hookID, eventName, deliveryUID, hubSig256)
+		if err != nil {
+			if len(event) != 0 {
+				t.Fatalf("expected empty event on error, got %d bytes", len(event))
+			}
+			return
+		}
+
+		if !sigMatches(secret, payload, hubSig256) {
+			t.Fatalf("accepted an invalid signature %q", hubSig256)
+		}
+		if int64(len(event)) > svc.githubMaxEventSize {
+			t.Fatalf("event length %d exceeded max size %d", len(event), svc.githubMaxEventSize)
+		}
+		if !bytes.Equal(event, payload) {
+			t.Fatalf("verified event mismatch: got %q, want %q", event, payload)
+		}
+	})
 }
