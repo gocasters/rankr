@@ -6,6 +6,7 @@ import (
 	"github.com/gocasters/rankr/pkg/timettl"
 	eventpb "github.com/gocasters/rankr/protobuf/golang/event/v1"
 	leaderboardscoringpb "github.com/gocasters/rankr/protobuf/golang/leaderboardscoring/v1"
+	types "github.com/gocasters/rankr/type"
 	"strconv"
 	"time"
 )
@@ -479,4 +480,10 @@ type GetVCSUserScoreBreakdownResponse struct {
 	PR     int64
 	Review int64
 	Issue  int64
+}
+
+type VoidScoreEventRequest struct {
+	SourceEventID string
+	Actor         types.ID
+	Reason        string
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/gocasters/rankr/adapter/project"
+	"github.com/gocasters/rankr/leaderboardscoringapp/service/leaderboardscoring"
 	"github.com/gocasters/rankr/pkg/logger"
 	"github.com/stretchr/testify/require"
 	"os"
@@ -33,13 +34,26 @@ func (m *projectServiceMock) ListProjects(ctx context.Context, req *project.List
 }
 
 type leaderboardServiceMock struct {
-	calls [][]string
-	err   error
+	calls      [][]string
+	err        error
+	pending    []leaderboardscoring.ScoreEventVoid
+	pendingErr error
+	retries    []string
+	retryErr   error
 }
 
 func (m *leaderboardServiceMock) LeaderboardSnapshot(ctx context.Context, projectIDs []string) error {
 	m.calls = append(m.calls, append([]string(nil), projectIDs...))
 	return m.err
+}
+
+func (m *leaderboardServiceMock) PendingScoreEventVoids(context.Context) ([]leaderboardscoring.ScoreEventVoid, error) {
+	return m.pending, m.pendingErr
+}
+
+func (m *leaderboardServiceMock) RetryPendingVoid(_ context.Context, sourceEventID string) error {
+	m.retries = append(m.retries, sourceEventID)
+	return m.retryErr
 }
 
 func TestMain(m *testing.M) {
@@ -124,6 +138,21 @@ func TestScheduler_snapshotLeaderboardTask_OneProject(t *testing.T) {
 	require.Equal(t, int32(100), projectSvc.requests[0].PageSize)
 	require.Equal(t, int32(0), projectSvc.requests[0].Offset)
 	require.Equal(t, project.StatusActive, projectSvc.requests[0].Status)
+}
+
+func TestScheduler_retryPendingScoreEventVoidsTask(t *testing.T) {
+	service := &leaderboardServiceMock{pending: []leaderboardscoring.ScoreEventVoid{
+		{SourceEventID: "source-1"},
+		{SourceEventID: "source-2"},
+	}}
+	s := Scheduler{
+		leaderboardSvc: service,
+		cfg:            Config{RetryScoreEventVoidsJobTimeout: time.Minute},
+	}
+
+	s.retryPendingScoreEventVoidsTask(context.Background())
+
+	require.Equal(t, []string{"source-1", "source-2"}, service.retries)
 }
 
 func TestScheduler_snapshotLeaderboardTask_MultipleProjects(t *testing.T) {

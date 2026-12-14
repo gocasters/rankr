@@ -145,7 +145,7 @@ Do not change the following areas, as listed in `AGENTS.md`:
 ## Sources of truth
 
 - Stage service list, network, and infrastructure: `deploy/stage/docker-compose.yml`.
-- Stage gateway routes and upstreams: `deploy/stage/gateway/nginx.conf` and
+- Stage gateway routes and upstreams: `deploy/stage/gateway/nginx.conf.template` and
   `deploy/stage/gateway/auth_headers.conf`.
 - Stage topology and ingress explanation: `docs/stage.md`.
 - Configured service ports: each service's `deploy/<service>/production/config.yml`.

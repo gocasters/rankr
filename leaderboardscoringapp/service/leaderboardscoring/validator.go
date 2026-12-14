@@ -79,3 +79,21 @@ func (v Validator) ValidateGetLeaderboard(request *GetLeaderboardRequest) error 
 		),
 	)
 }
+
+func (v Validator) ValidateVoidScoreEvent(req *VoidScoreEventRequest) error {
+	return validation.ValidateStruct(req,
+		validation.Field(
+			&req.SourceEventID,
+			validation.Required.Error("source event id is required"),
+		),
+		validation.Field(
+			&req.Reason,
+			validation.Required.Error("reason must not be empty"),
+			validation.Length(1, 511),
+		),
+		validation.Field(
+			&req.Actor,
+			validation.Required.Error("actor id is required"),
+		),
+	)
+}

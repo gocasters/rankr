@@ -9,7 +9,7 @@ Everything lives in `deploy/stage/`:
 | File | Purpose |
 |---|---|
 | `docker-compose.yml` | The whole stack on a private `rankr-stage` network |
-| `gateway/nginx.conf` | OpenResty gateway: public routes, health checks, `auth_request` for the rest |
+| `gateway/nginx.conf.template` | OpenResty gateway template; `deploy.sh` renders `nginx.conf` from it |
 | `nats.conf` | NATS with JetStream memory and disk caps |
 | `.env.stage.example` | Every variable stage needs, without values |
 | `deploy.sh` | Deploy, rollback, status, logs, health |
@@ -45,7 +45,13 @@ internet ──443──▶ host nginx (TLS) ──▶ 127.0.0.1:8088 gateway �
 
 ## First-time setup on the host
 
-Requirements: Docker with the compose plugin, git, curl, nginx, certbot.
+Requirements: Docker with the compose plugin, git, curl, nginx, certbot, envsubst.
+
+`envsubst` is required by `deploy.sh` to render the gateway configuration. On Debian/Ubuntu, it is provided by the `gettext-base` package.
+
+`HOST_PROXY_IP` must be set to the actual IPv4 address of the host nginx/host proxy as observed by the Stage gateway.
+Do not guess this value; it must be verified by someone with access to the Stage host/network configuration.
+Keep the real value only in the untracked `.env.stage` file.
 
 ```bash
 git clone https://github.com/gocasters/rankr /opt/rankr-stage
@@ -53,7 +59,8 @@ cd /opt/rankr-stage/deploy/stage
 
 cp .env.stage.example .env.stage
 chmod 600 .env.stage
-# Fill every empty value; generate each with: openssl rand -hex 24
+# Fill every empty value. Generate secret values with: openssl rand -hex 24
+# Set HOST_PROXY_IP to the verified Host Nginx/Host Proxy IPv4 address.
 nano .env.stage
 
 ./deploy.sh deploy

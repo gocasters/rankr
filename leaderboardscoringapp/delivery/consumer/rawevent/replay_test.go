@@ -104,6 +104,10 @@ func (m *memoryLeaderboard) GetLeaderboard(context.Context, *leaderboardscoring.
 	return leaderboardscoring.LeaderboardQueryResult{}, nil
 }
 
+func (m *memoryLeaderboard) DecrementScores(context.Context, int64, *leaderboardscoring.UpsertScore) error {
+	return nil
+}
+
 func (m *memoryLeaderboard) allTime() map[string]map[string]int64 {
 	suffix := ":" + leaderboardscoring.AllTime.String()
 	out := map[string]map[string]int64{}

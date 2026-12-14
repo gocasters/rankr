@@ -52,3 +52,5 @@ deploy/development/traefik/logs/traefik.log
 /uploads
 .env.production
 deploy/auth/production/.env.production
+
+/deploy/stage/gateway/nginx.conf

@@ -40,8 +40,8 @@ scheduler_cfg:
   snapshot_crontab: "0 */3 * * *"
   snapshot_job_context_timeout: 15m
   page_size_list_project: 100
-
-
+  retry_score_event_voids_job_timeout: 5m
+  retry_score_event_voids_crontab: "*/5 * * * *"
 
 redis:
   host: "shared-redis"

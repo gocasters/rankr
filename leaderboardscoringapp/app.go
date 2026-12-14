@@ -108,7 +108,7 @@ func Setup(ctx context.Context, config Config) *Application {
 		slog.String("stream", config.NatsAdapter.StreamName))
 
 	// Initialize repositories
-	persistence := postgrerepository.NewPostgreSQLRepository(databaseConn, config.DatabaseRetry)
+	persistence := postgrerepository.NewPostgresSQLRepository(databaseConn, config.DatabaseRetry)
 	leaderboard := redisrepository.NewRedisLeaderboardRepository(redisAdapter.Client())
 	lbScoringValidator := leaderboardscoring.NewValidator()
 
@@ -130,7 +130,9 @@ func Setup(ctx context.Context, config Config) *Application {
 			slog.String("error", err.Error()))
 		panic(err)
 	}
-	leaderboardHttpServer := leaderboardHTTP.New(httpServer)
+
+	handler := leaderboardHTTP.NewHandler(lbScoringService)
+	leaderboardHttpServer := leaderboardHTTP.New(httpServer, handler)
 
 	// Initialize gRPC server
 	rpcServer, err := grpc.NewServer(config.RPCServer)

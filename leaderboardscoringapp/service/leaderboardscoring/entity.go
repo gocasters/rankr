@@ -2,6 +2,7 @@ package leaderboardscoring
 
 import (
 	validation "github.com/go-ozzo/ozzo-validation/v4"
+	types "github.com/gocasters/rankr/type"
 	"time"
 )
 
@@ -124,11 +125,14 @@ type LeaderboardQueryResult struct {
 }
 
 type ProcessedScoreEvent struct {
-	ID        int64     `json:"id"`
-	UserID    string    `json:"user_id"`
-	EventName EventName `json:"event_name"`
-	Score     int64     `json:"score"`
-	Timestamp time.Time `json:"timestamp"`
+	ID            uint64    `json:"id"`
+	SourceEventID string    `json:"source_event_id"`
+	UserID        string    `json:"user_id"`
+	RepoID        uint64    `json:"repo_id"`
+	Score         int64     `json:"score"`
+	EventName     EventName `json:"event_name"`
+	RedisKeys     []string  `json:"redis_keys"`
+	Timestamp     time.Time `json:"timestamp"`
 }
 
 type SnapshotRow struct {
@@ -151,4 +155,11 @@ type ScoreBreakdown struct {
 	PR     int64
 	Review int64
 	Issue  int64
+}
+
+type ScoreEventVoid struct {
+	SourceEventID string
+	ActorID       types.ID
+	Reason        string
+	RedisSynced   bool
 }
