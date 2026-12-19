@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gocasters/rankr/leaderboardscoringapp/service/leaderboardscoring"
+	"github.com/redis/go-redis/v9"
 )
 
 const reviewRetention = 90 * 24 * time.Hour
