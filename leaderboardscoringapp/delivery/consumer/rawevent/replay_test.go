@@ -234,12 +234,19 @@ func (p *pipeline) replay(t *testing.T, events []recordedEvent) []scoreEvent {
 }
 
 func TestScoreEventsGolden(t *testing.T) {
+	shadow, err := leaderboardscoring.NewScorer(
+		leaderboardscoring.ScoringConfig{V1: leaderboardscoring.ScoringModeShadow},
+		&memoryReviewStore{pending: map[uint64][]leaderboardscoring.PendingReview{}, daily: map[string]int64{}},
+	)
+	require.NoError(t, err)
+
 	tests := []struct {
 		name   string
 		scorer leaderboardscoring.Scorer
 		golden string
 	}{
 		{name: "legacy", scorer: leaderboardscoring.NewLegacyScorer(), golden: legacyGolden},
+		{name: "shadow keeps legacy scores", scorer: shadow, golden: legacyGolden},
 		{name: "rules v1", scorer: leaderboardscoring.NewRulesV1Scorer(&memoryReviewStore{pending: map[uint64][]leaderboardscoring.PendingReview{}, daily: map[string]int64{}}, nil), golden: rulesV1Golden},
 	}
 
