@@ -37,97 +37,59 @@ func (r *RedisLeaderboardRepository) UpsertScores(ctx context.Context, score *le
 		return nil
 	}
 
-	// For all_time, no expiration needed
-	if timeframe == leaderboardscoring.AllTime {
-		return r.upsertWithoutExpiration(ctx, score)
-	}
-
-	// Calculate expiration time for the end of the period
-	expirationTime, err := timettl.CalculateEndOfPeriod(timeframe.String())
-	if err != nil {
-		log.Error("failed to calculate expiration time",
-			slog.String("timeframe", timeframe.String()),
-			slog.String("error", err.Error()))
-		return fmt.Errorf("calculate expiration: %w", err)
-	}
-
-	return r.upsertWithExpiration(ctx, score, expirationTime)
-}
-
-// upsertWithoutExpiration for all_time leaderboards (no TTL)
-func (r *RedisLeaderboardRepository) upsertWithoutExpiration(ctx context.Context, score *leaderboardscoring.UpsertScore) error {
-	log := logger.L()
-	pipe := r.client.Pipeline()
-
-	for _, key := range score.Keys {
-		pipe.ZIncrBy(ctx, key, float64(score.Score), score.UserID)
-	}
-
-	_, err := pipe.Exec(ctx)
-	if err != nil {
-		log.Error("failed to update all_time scores",
-			slog.String("user_id", score.UserID),
-			slog.String("error", err.Error()))
-		return fmt.Errorf("pipeline exec: %w", err)
-	}
-
-	log.Debug("successfully updated all_time scores",
-		slog.String("user_id", score.UserID),
-		slog.Int64("score", score.Score),
-		slog.Int("keys_count", len(score.Keys)))
-
-	return nil
-}
-
-// upsertWithExpiration updates scores and sets expiration only if not already set
-func (r *RedisLeaderboardRepository) upsertWithExpiration(ctx context.Context, score *leaderboardscoring.UpsertScore, expirationTime time.Time) error {
-	log := logger.L()
-
-	// Step 1: Get TTL for all keys in batch
-	pipe := r.client.Pipeline()
-	ttlCmds := make([]*redis.DurationCmd, len(score.Keys))
-
-	for i, key := range score.Keys {
-		ttlCmds[i] = pipe.TTL(ctx, key)
-	}
-
-	_, err := pipe.Exec(ctx)
-	if err != nil {
-		log.Error("failed to get TTLs",
-			slog.String("user_id", score.UserID),
-			slog.String("error", err.Error()))
-		return fmt.Errorf("ttl pipeline: %w", err)
-	}
-
-	// Step 2: Increment scores and set expiration where needed
-	pipe = r.client.Pipeline()
-
-	for i, key := range score.Keys {
-		// Always increment score
-		pipe.ZIncrBy(ctx, key, float64(score.Score), score.UserID)
-
-		// Set expiration only if key doesn't have TTL
-		ttl := ttlCmds[i].Val()
-		if ttl == -2*time.Second || ttl == -1*time.Second {
-			pipe.ExpireAt(ctx, key, expirationTime)
+	var expiresAt int64
+	if timeframe != leaderboardscoring.AllTime {
+		endOfPeriod, err := timettl.CalculateEndOfPeriod(timeframe.String())
+		if err != nil {
+			log.Error("failed to calculate expiration time",
+				slog.String("timeframe", timeframe.String()),
+				slog.String("error", err.Error()))
+			return fmt.Errorf("calculate expiration: %w", err)
 		}
+		expiresAt = endOfPeriod.Unix()
 	}
 
-	_, err = pipe.Exec(ctx)
+	var marker string
+	if score.EventID != "" {
+		marker = fmt.Sprintf("score-applied:%s:%s", score.EventID, score.UserID)
+	}
+
+	err := upsertScoresScript.Run(ctx, r.client, score.Keys,
+		marker, timeframe.String(), int64(appliedScoreRetention.Seconds()), score.UserID, score.Score, expiresAt).Err()
 	if err != nil {
-		log.Error("failed to update scores with expiration",
+		log.Error("failed to update scores",
+			slog.String("timeframe", timeframe.String()),
 			slog.String("user_id", score.UserID),
 			slog.String("error", err.Error()))
-		return fmt.Errorf("update pipeline: %w", err)
+		return fmt.Errorf("upsert scores: %w", err)
 	}
-
-	log.Debug("successfully updated scores with expiration",
-		slog.String("user_id", score.UserID),
-		slog.Int64("score", score.Score),
-		slog.Int("keys_count", len(score.Keys)))
 
 	return nil
 }
+
+const appliedScoreRetention = 7 * 24 * time.Hour
+
+var upsertScoresScript = redis.NewScript(`
+	local marker, timeframe, retention = ARGV[1], ARGV[2], ARGV[3]
+	local userID, score, expiresAt = ARGV[4], ARGV[5], tonumber(ARGV[6])
+
+	if marker ~= "" and redis.call("SISMEMBER", marker, timeframe) == 1 then
+		return 0
+	end
+
+	for _, key in ipairs(KEYS) do
+		redis.call("ZINCRBY", key, score, userID)
+		if expiresAt > 0 and redis.call("TTL", key) == -1 then
+			redis.call("EXPIREAT", key, expiresAt)
+		end
+	end
+
+	if marker ~= "" then
+		redis.call("SADD", marker, timeframe)
+		redis.call("EXPIRE", marker, retention)
+	end
+	return 1
+`)
 
 func (r *RedisLeaderboardRepository) GetLeaderboard(ctx context.Context, leaderboard *leaderboardscoring.LeaderboardQuery) (leaderboardscoring.LeaderboardQueryResult, error) {
 	data, err := r.client.ZRevRangeWithScores(ctx, leaderboard.Key, leaderboard.Start, leaderboard.Stop).Result()

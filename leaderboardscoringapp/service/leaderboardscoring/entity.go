@@ -103,9 +103,10 @@ func (tf Timeframe) String() string {
 }
 
 type UpsertScore struct {
-	Keys   []string
-	Score  int64
-	UserID string
+	EventID string
+	Keys    []string
+	Score   int64
+	UserID  string
 }
 
 type LeaderboardQuery struct {
