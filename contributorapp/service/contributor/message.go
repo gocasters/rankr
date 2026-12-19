@@ -13,6 +13,7 @@ var (
 	ErrFailedToLoginContributor           = errors.New("❌ failed to login contributor ")
 	ErrNotFoundID                         = errors.New("id not found")
 	ErrNotFoundGithubUsername             = errors.New("github username not found")
+	ErrContributorExists                  = errors.New("a contributor with this GitHub account already exists")
 )
 
 // Define constant messages

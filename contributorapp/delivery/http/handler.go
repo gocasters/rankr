@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"fmt"
 	"github.com/gocasters/rankr/contributorapp/service/contributor"
 	"github.com/gocasters/rankr/contributorapp/service/job"
@@ -59,6 +60,9 @@ func (h Handler) createContributor(c echo.Context) error {
 	}
 	res, err := h.ContributorService.CreateContributor(c.Request().Context(), req)
 	if err != nil {
+		if errors.Is(err, contributor.ErrContributorExists) {
+			return c.JSON(http.StatusConflict, echo.Map{"error": contributor.ErrContributorExists.Error()})
+		}
 		if vErr, ok := err.(validator.Error); ok {
 			return c.JSON(vErr.StatusCode(), vErr)
 		}
