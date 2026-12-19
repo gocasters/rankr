@@ -109,7 +109,6 @@ func (s *Service) applyAward(ctx context.Context, req *EventRequest, award Award
 		keys := s.generateKeys(strconv.FormatUint(req.RepositoryID, 10), tf, req.Timestamp)
 		redisKeys = append(redisKeys, keys...)
 
-
 		upsertScore := UpsertScore{
 			Keys:   keys,
 			Score:  award.Points,
@@ -130,7 +129,7 @@ func (s *Service) applyAward(ctx context.Context, req *EventRequest, award Award
 		EventName:     EventName(req.EventName),
 		Score:         award.Points,
 		RedisKeys:     redisKeys,
-		Timestamp: req.Timestamp.UTC(), // event time, so replays land in the right period
+		Timestamp:     req.Timestamp.UTC(), // event time, so replays land in the right period
 
 	}
 
