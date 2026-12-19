@@ -3,6 +3,7 @@ package leaderboardscoring
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -19,6 +20,11 @@ func (c *recordingCache) UpsertScores(_ context.Context, s *UpsertScore, _ Timef
 
 func (c *recordingCache) GetLeaderboard(context.Context, *LeaderboardQuery) (LeaderboardQueryResult, error) {
 	return LeaderboardQueryResult{}, nil
+}
+
+// Scoring an event must never decrement; fail loudly if it does.
+func (c *recordingCache) DecrementScores(context.Context, int64, *UpsertScore) error {
+	return errors.New("unexpected DecrementScores call")
 }
 
 type recordingPublisher struct{ events []ProcessedScoreEvent }
