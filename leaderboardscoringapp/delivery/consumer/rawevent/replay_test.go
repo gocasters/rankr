@@ -131,15 +131,23 @@ func (m *memoryReviewStore) AddPendingReview(_ context.Context, prID uint64, rev
 	return nil
 }
 
-func (m *memoryReviewStore) TakePendingReviews(_ context.Context, prID uint64) ([]leaderboardscoring.PendingReview, error) {
-	reviews := m.pending[prID]
-	delete(m.pending, prID)
-	return reviews, nil
+func (m *memoryReviewStore) ListPendingReviews(_ context.Context, prID uint64) ([]leaderboardscoring.PendingReview, error) {
+	return slices.Clone(m.pending[prID]), nil
 }
 
-func (m *memoryReviewStore) IncrementDailyReviews(_ context.Context, reviewerID uint64, day string) (int64, error) {
-	m.daily[day+":"+strconv.FormatUint(reviewerID, 10)]++
-	return m.daily[day+":"+strconv.FormatUint(reviewerID, 10)], nil
+func (m *memoryReviewStore) ClearPendingReviews(_ context.Context, prID uint64) error {
+	delete(m.pending, prID)
+	return nil
+}
+
+func (m *memoryReviewStore) CountDailyReview(_ context.Context, reviewerID, prID uint64, day string) (int64, error) {
+	dayKey := day + ":" + strconv.FormatUint(reviewerID, 10)
+	prKey := dayKey + ":" + strconv.FormatUint(prID, 10)
+	if _, counted := m.daily[prKey]; !counted {
+		m.daily[dayKey]++
+		m.daily[prKey] = m.daily[dayKey]
+	}
+	return m.daily[prKey], nil
 }
 
 type recordingPublisher struct {
@@ -234,12 +242,19 @@ func (p *pipeline) replay(t *testing.T, events []recordedEvent) []scoreEvent {
 }
 
 func TestScoreEventsGolden(t *testing.T) {
+	shadow, err := leaderboardscoring.NewScorer(
+		leaderboardscoring.ScoringConfig{V1: leaderboardscoring.ScoringModeShadow},
+		&memoryReviewStore{pending: map[uint64][]leaderboardscoring.PendingReview{}, daily: map[string]int64{}},
+	)
+	require.NoError(t, err)
+
 	tests := []struct {
 		name   string
 		scorer leaderboardscoring.Scorer
 		golden string
 	}{
 		{name: "legacy", scorer: leaderboardscoring.NewLegacyScorer(), golden: legacyGolden},
+		{name: "shadow keeps legacy scores", scorer: shadow, golden: legacyGolden},
 		{name: "rules v1", scorer: leaderboardscoring.NewRulesV1Scorer(&memoryReviewStore{pending: map[uint64][]leaderboardscoring.PendingReview{}, daily: map[string]int64{}}, nil), golden: rulesV1Golden},
 	}
 

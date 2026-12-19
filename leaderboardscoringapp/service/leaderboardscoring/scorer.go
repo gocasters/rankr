@@ -43,8 +43,9 @@ type PendingReview struct {
 
 type ReviewStore interface {
 	AddPendingReview(ctx context.Context, prID uint64, review PendingReview) error
-	TakePendingReviews(ctx context.Context, prID uint64) ([]PendingReview, error)
-	IncrementDailyReviews(ctx context.Context, reviewerID uint64, day string) (int64, error)
+	ListPendingReviews(ctx context.Context, prID uint64) ([]PendingReview, error)
+	ClearPendingReviews(ctx context.Context, prID uint64) error
+	CountDailyReview(ctx context.Context, reviewerID, prID uint64, day string) (int64, error)
 }
 
 type rulesV1Scorer struct {
@@ -82,12 +83,12 @@ func (s rulesV1Scorer) holdReview(ctx context.Context, p PullRequestReviewPayloa
 }
 
 func (s rulesV1Scorer) scoreClosedPullRequest(ctx context.Context, p PullRequestClosedPayload) ([]Award, error) {
-	reviews, err := s.reviews.TakePendingReviews(ctx, p.PrID)
+	if !p.Merged {
+		return nil, s.reviews.ClearPendingReviews(ctx, p.PrID)
+	}
+	reviews, err := s.reviews.ListPendingReviews(ctx, p.PrID)
 	if err != nil {
 		return nil, err
-	}
-	if !p.Merged {
-		return nil, nil
 	}
 
 	var awards []Award
@@ -97,7 +98,7 @@ func (s rulesV1Scorer) scoreClosedPullRequest(ctx context.Context, p PullRequest
 
 	slices.SortFunc(reviews, func(a, b PendingReview) int { return a.ReviewedAt.Compare(b.ReviewedAt) })
 	for _, r := range reviews {
-		count, err := s.reviews.IncrementDailyReviews(ctx, r.ReviewerID, r.ReviewedAt.UTC().Format(time.DateOnly))
+		count, err := s.reviews.CountDailyReview(ctx, r.ReviewerID, p.PrID, r.ReviewedAt.UTC().Format(time.DateOnly))
 		if err != nil {
 			return nil, err
 		}
