@@ -48,7 +48,7 @@ func TestNewScorerSelectsMode(t *testing.T) {
 			require.NoError(t, err)
 
 			require.Equal(t, tt.want, scoreAll(t, scorer, mergedByOther(authorID)))
-			require.Equal(t, tt.wantV1Calls, len(store.pending) == 0)
+			require.Equal(t, tt.wantV1Calls, len(store.daily) > 0)
 		})
 	}
 }

@@ -38,21 +38,14 @@ func (s *RedisReviewStore) AddPendingReview(ctx context.Context, prID uint64, re
 	return nil
 }
 
-func (s *RedisReviewStore) TakePendingReviews(ctx context.Context, prID uint64) ([]leaderboardscoring.PendingReview, error) {
-	key := pendingReviewsKey(prID)
-
-	var entries *redis.ZSliceCmd
-	_, err := s.client.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
-		entries = pipe.ZRangeWithScores(ctx, key, 0, -1)
-		pipe.Del(ctx, key)
-		return nil
-	})
+func (s *RedisReviewStore) ListPendingReviews(ctx context.Context, prID uint64) ([]leaderboardscoring.PendingReview, error) {
+	entries, err := s.client.ZRangeWithScores(ctx, pendingReviewsKey(prID), 0, -1).Result()
 	if err != nil {
-		return nil, fmt.Errorf("take pending reviews for pull request %d: %w", prID, err)
+		return nil, fmt.Errorf("list pending reviews for pull request %d: %w", prID, err)
 	}
 
-	reviews := make([]leaderboardscoring.PendingReview, 0, len(entries.Val()))
-	for _, entry := range entries.Val() {
+	reviews := make([]leaderboardscoring.PendingReview, 0, len(entries))
+	for _, entry := range entries {
 		reviewerID, err := strconv.ParseUint(fmt.Sprint(entry.Member), 10, 64)
 		if err != nil {
 			return nil, fmt.Errorf("parse reviewer id for pull request %d: %w", prID, err)
@@ -66,20 +59,33 @@ func (s *RedisReviewStore) TakePendingReviews(ctx context.Context, prID uint64) 
 	return reviews, nil
 }
 
-func (s *RedisReviewStore) IncrementDailyReviews(ctx context.Context, reviewerID uint64, day string) (int64, error) {
-	key := fmt.Sprintf("scoring:v1:daily_reviews:%d:%s", reviewerID, day)
-
-	var count *redis.IntCmd
-	_, err := s.client.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
-		count = pipe.Incr(ctx, key)
-		pipe.Expire(ctx, key, reviewRetention)
-		return nil
-	})
-	if err != nil {
-		return 0, fmt.Errorf("increment daily reviews for reviewer %d on %s: %w", reviewerID, day, err)
+func (s *RedisReviewStore) ClearPendingReviews(ctx context.Context, prID uint64) error {
+	if err := s.client.Del(ctx, pendingReviewsKey(prID)).Err(); err != nil {
+		return fmt.Errorf("clear pending reviews for pull request %d: %w", prID, err)
 	}
 
-	return count.Val(), nil
+	return nil
+}
+
+var countDailyReviewScript = redis.NewScript(`
+	local position = redis.call("HGET", KEYS[1], ARGV[1])
+	if not position then
+		position = redis.call("HLEN", KEYS[1]) + 1
+		redis.call("HSET", KEYS[1], ARGV[1], position)
+	end
+	redis.call("EXPIRE", KEYS[1], ARGV[2])
+	return tonumber(position)
+`)
+
+func (s *RedisReviewStore) CountDailyReview(ctx context.Context, reviewerID, prID uint64, day string) (int64, error) {
+	key := fmt.Sprintf("scoring:v1:daily_reviews:%d:%s", reviewerID, day)
+
+	position, err := countDailyReviewScript.Run(ctx, s.client, []string{key}, prID, int64(reviewRetention.Seconds())).Int64()
+	if err != nil {
+		return 0, fmt.Errorf("count daily review of reviewer %d on %s: %w", reviewerID, day, err)
+	}
+
+	return position, nil
 }
 
 func pendingReviewsKey(prID uint64) string {
