@@ -216,7 +216,7 @@ func (repo ContributorRepo) UpdateContributorProfileFields(
 		    updated_at = NOW()
 		WHERE id = $7
 		RETURNING id, github_id, github_username, display_name,
-		          profile_image, bio, privacy_mode, email, created_at, updated_at
+		          profile_image, bio, privacy_mode, COALESCE(email, ''), created_at, updated_at
 	`
 
 	var updated contributor.Contributor

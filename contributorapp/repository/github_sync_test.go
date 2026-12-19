@@ -40,6 +40,12 @@ func newGitHubSyncTestRepo(t *testing.T) (context.Context, *pgxpool.Pool, Contri
 			id bigserial PRIMARY KEY,
 			github_id bigint UNIQUE,
 			github_username text NOT NULL UNIQUE,
+			email text,
+			display_name text,
+			profile_image text,
+			bio text,
+			created_at timestamptz DEFAULT now(),
+			updated_at timestamptz DEFAULT now(),
 			password text,
 			role text NOT NULL DEFAULT 'user',
 			privacy_mode text NOT NULL DEFAULT 'real',
@@ -98,4 +104,17 @@ func TestSaveGitHubProfile_UpdatesKnownID(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, `SELECT github_username, github_display_name FROM contributors WHERE github_id = 3`).Scan(&username, &name))
 	require.Equal(t, "new", username)
 	require.Equal(t, "N", name)
+}
+
+// A synced row has no email (NULL); editing its profile must still work.
+func TestSaveGitHubProfile_SyncedRowCanBeEdited(t *testing.T) {
+	ctx, _, repo := newGitHubSyncTestRepo(t)
+
+	require.NoError(t, repo.SaveGitHubProfile(ctx, contributor.GitHubProfile{ID: 5, Username: "octocat"}))
+	updated, err := repo.UpdateContributorProfileFields(ctx, contributor.Contributor{
+		ID: 1, GitHubID: 5, GitHubUsername: "octocat", Bio: "hi", PrivacyMode: contributor.PrivacyModeReal,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "hi", updated.Bio)
+	require.Empty(t, updated.Email)
 }
