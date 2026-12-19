@@ -11,8 +11,10 @@ import (
 	"github.com/gocasters/rankr/adapter/redis"
 	"github.com/gocasters/rankr/contributorapp/service/contributor"
 	"github.com/gocasters/rankr/pkg/database"
+	"github.com/gocasters/rankr/pkg/statuscode"
 	types "github.com/gocasters/rankr/type"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type Config struct {
@@ -107,6 +109,15 @@ func (repo ContributorRepo) GetContributorByGitHubUsername(ctx context.Context, 
 	return &contrib, nil
 }
 
+// mapDuplicate hides the SQL detail of a duplicate GitHub ID or username.
+func mapDuplicate(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == statuscode.ErrCodeUniqueViolation {
+		return contributor.ErrContributorExists
+	}
+	return err
+}
+
 func (repo ContributorRepo) CreateContributor(ctx context.Context, contributor contributor.Contributor) (*contributor.Contributor, error) {
 	query := `
     	INSERT INTO contributors (github_id, github_username, email, password, role, privacy_mode, display_name, profile_image, bio, created_at, updated_at)
@@ -139,7 +150,7 @@ func (repo ContributorRepo) CreateContributor(ctx context.Context, contributor c
 	).Scan(&id, &contributor.CreatedAt, &contributor.UpdatedAt)
 
 	if err != nil {
-		return nil, fmt.Errorf("failed to create contributor: %w", err)
+		return nil, fmt.Errorf("failed to create contributor: %w", mapDuplicate(err))
 	}
 
 	contributor.ID = id
