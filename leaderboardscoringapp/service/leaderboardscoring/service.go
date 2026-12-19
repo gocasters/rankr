@@ -110,9 +110,10 @@ func (s *Service) applyAward(ctx context.Context, req *EventRequest, award Award
 		redisKeys = append(redisKeys, keys...)
 
 		upsertScore := UpsertScore{
-			Keys:   keys,
-			Score:  award.Points,
-			UserID: award.UserID,
+			EventID: req.ID,
+			Keys:    keys,
+			Score:   award.Points,
+			UserID:  award.UserID,
 		}
 		if err := s.leaderboard.UpsertScores(ctx, &upsertScore, tf); err != nil {
 			log.Error(ErrFailedToUpdateScores.Error(), slog.String("error", err.Error()))

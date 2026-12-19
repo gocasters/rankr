@@ -111,7 +111,24 @@ func (db PostgreSQLRepository) insertBatchProcessedScoreEvent(ctx context.Contex
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	_, err = tx.Exec(ctx, `
+		CREATE TEMP TABLE incoming_score_events (
+			position BIGINT NOT NULL,
+			user_id VARCHAR(100) NOT NULL,
+			event_type VARCHAR(50) NOT NULL,
+			event_timestamp TIMESTAMP NOT NULL,
+			score_delta BIGINT NOT NULL,
+			source_event_id VARCHAR(255),
+			repo_id BIGINT,
+			redis_keys TEXT[]
+		) ON COMMIT DROP
+	`)
+	if err != nil {
+		return fmt.Errorf("create temp table: %w", err)
+	}
+
 	columns := []string{
+		"position",
 		"user_id",
 		"event_type",
 		"event_timestamp",
@@ -124,6 +141,7 @@ func (db PostgreSQLRepository) insertBatchProcessedScoreEvent(ctx context.Contex
 	rows := make([][]interface{}, len(events))
 	for i, event := range events {
 		rows[i] = []interface{}{
+			int64(i),
 			event.UserID,
 			event.EventName.String(),
 			event.Timestamp,
@@ -136,12 +154,38 @@ func (db PostgreSQLRepository) insertBatchProcessedScoreEvent(ctx context.Contex
 
 	_, err = tx.CopyFrom(
 		ctx,
-		pgx.Identifier{"processed_score_events"},
+		pgx.Identifier{"incoming_score_events"},
 		columns,
 		pgx.CopyFromRows(rows),
 	)
 	if err != nil {
 		return fmt.Errorf("copy from: %w", err)
+	}
+
+	// A retried event can be published twice; keep one row per source event and user.
+	_, err = tx.Exec(ctx, `
+		INSERT INTO processed_score_events
+			(user_id, event_type, event_timestamp, score_delta, source_event_id, repo_id, redis_keys)
+		SELECT user_id, event_type, event_timestamp, score_delta, source_event_id, repo_id, redis_keys
+		FROM incoming_score_events AS incoming
+		WHERE source_event_id = ''
+			OR (
+				NOT EXISTS (
+					SELECT 1 FROM processed_score_events AS stored
+					WHERE stored.source_event_id = incoming.source_event_id
+						AND stored.user_id = incoming.user_id
+				)
+				AND NOT EXISTS (
+					SELECT 1 FROM incoming_score_events AS earlier
+					WHERE earlier.source_event_id = incoming.source_event_id
+						AND earlier.user_id = incoming.user_id
+						AND earlier.position < incoming.position
+				)
+			)
+		ORDER BY position
+	`)
+	if err != nil {
+		return fmt.Errorf("insert processed score events: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
