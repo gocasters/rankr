@@ -44,7 +44,7 @@ func TestProcessScoreEventBucketsByEventTime(t *testing.T) {
 	require.NoError(t, logger.Init(logger.Config{Level: "error"}))
 	at := time.Date(2025, 3, 4, 12, 0, 0, 0, time.Local)
 	cache, pub := &recordingCache{}, &recordingPublisher{}
-	s := NewService(nil, cache, pub, "processed", NewValidator(), newScorer(nil))
+	s := NewService(&voidPersistenceStub{}, cache, pub, "processed", NewValidator(), newScorer(nil))
 
 	req := &EventRequest{
 		ID: "evt-1", UserID: "7", EventName: PullRequestClosed.String(),

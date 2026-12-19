@@ -86,6 +86,12 @@ func (m *memoryStore) DeleteIfEqual(_ context.Context, key, value string) error 
 	return nil
 }
 
+type neverVoided struct {
+	leaderboardscoring.EventPersistence
+}
+
+func (neverVoided) IsVoided(context.Context, string) (bool, error) { return false, nil }
+
 type memoryLeaderboard struct {
 	scores map[string]map[string]int64
 }
@@ -168,7 +174,7 @@ func newPipelineWithScorer(scorer leaderboardscoring.Scorer) *pipeline {
 		leaderboard: &memoryLeaderboard{scores: map[string]map[string]int64{}},
 		publisher:   &recordingPublisher{},
 	}
-	svc := leaderboardscoring.NewService(nil, p.leaderboard, p.publisher, processedTopic, leaderboardscoring.NewValidator(), scorer)
+	svc := leaderboardscoring.NewService(neverVoided{}, p.leaderboard, p.publisher, processedTopic, leaderboardscoring.NewValidator(), scorer)
 	checker := &IdempotencyChecker{
 		store:  p.store,
 		config: Config{PrefixProcessedKey: "processed_events", PrefixLockKey: "lock"},

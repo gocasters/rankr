@@ -79,6 +79,15 @@ func (s *Service) ProcessScoreEvent(ctx context.Context, req *EventRequest) erro
 		return errors.Join(ErrInvalidEventRequest, err)
 	}
 
+	isVoided, err := s.eventPersistence.IsVoided(ctx, req.ID)
+	if err != nil {
+		return fmt.Errorf("check void status for event %q: %w", req.ID, err)
+	}
+	if isVoided {
+		log.Info("event is voided; skipping", slog.String("event_id", req.ID))
+		return nil
+	}
+
 	awards, err := s.scorer.Score(ctx, req)
 	if err != nil {
 		return fmt.Errorf("score event: %w", err)
