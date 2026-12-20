@@ -44,7 +44,8 @@ func TestProcessScoreEventBucketsByEventTime(t *testing.T) {
 	require.NoError(t, logger.Init(logger.Config{Level: "error"}))
 	at := time.Date(2025, 3, 4, 12, 0, 0, 0, time.Local)
 	cache, pub := &recordingCache{}, &recordingPublisher{}
-	s := NewService(nil, cache, pub, "processed", NewValidator(), newScorer(nil))
+	persistence := &fakeEventPersistence{voided: false}
+	s := NewService(persistence, cache, pub, "processed", NewValidator(), newScorer(nil))
 
 	req := &EventRequest{
 		ID: "evt-1", UserID: "7", EventName: PullRequestClosed.String(),
@@ -68,4 +69,62 @@ func TestProcessScoreEventBucketsByEventTime(t *testing.T) {
 	for _, e := range pub.events {
 		require.True(t, at.Equal(e.Timestamp), "processed event keeps the event time, got %s", e.Timestamp)
 	}
+}
+
+type fakeEventPersistence struct {
+	EventPersistence
+	voided  bool
+	voidErr error
+}
+
+func (p *fakeEventPersistence) IsVoided(_ context.Context, _ string) (bool, error) {
+	return p.voided, p.voidErr
+}
+
+func TestProcessScoreEventSkipsVoidedEvent(t *testing.T) {
+	require.NoError(t, logger.Init(logger.Config{Level: "error"}))
+
+	persistence := &fakeEventPersistence{
+		voided: true,
+	}
+	cache := &recordingCache{}
+	pub := &recordingPublisher{}
+
+	s := NewService(persistence, cache, pub, "processed", NewValidator(), newScorer(nil))
+
+	req := &EventRequest{
+		ID:             "evt-voided",
+		UserID:         "7",
+		EventName:      PullRequestClosed.String(),
+		RepositoryID:   42,
+		RepositoryName: "repo",
+		Timestamp:      time.Now().UTC(),
+		Payload:        PullRequestClosedPayload{UserID: 7, PrID: 1, Merged: true},
+	}
+
+	require.NoError(t, s.ProcessScoreEvent(context.Background(), req))
+
+	require.Empty(t, cache.keys)
+	require.Empty(t, pub.events)
+}
+
+func TestProcessScoreEventReturnsVoidLookupErrorWithoutSideEffects(t *testing.T) {
+	require.NoError(t, logger.Init(logger.Config{Level: "error"}))
+
+	lookupErr := errors.New("void status unavailable")
+	persistence := &fakeEventPersistence{voidErr: lookupErr}
+	cache := &recordingCache{}
+	pub := &recordingPublisher{}
+	s := NewService(persistence, cache, pub, "processed", NewValidator(), newScorer(nil))
+	req := &EventRequest{
+		ID: "evt-lookup-error", UserID: "7", EventName: PullRequestClosed.String(),
+		RepositoryID: 42, RepositoryName: "repo", Timestamp: time.Now().UTC(),
+		Payload: PullRequestClosedPayload{UserID: 7, PrID: 1, Merged: true},
+	}
+
+	err := s.ProcessScoreEvent(context.Background(), req)
+
+	require.ErrorIs(t, err, lookupErr)
+	require.Empty(t, cache.keys)
+	require.Empty(t, pub.events)
 }
