@@ -146,6 +146,14 @@ type recordingPublisher struct {
 	messages [][]byte
 }
 
+type replayPersistence struct {
+	leaderboardscoring.EventPersistence
+}
+
+func (replayPersistence) IsVoided(context.Context, string) (bool, error) {
+	return false, nil
+}
+
 func (p *recordingPublisher) Publish(_ context.Context, _ string, data []byte) error {
 	p.messages = append(p.messages, data)
 	return nil
@@ -168,7 +176,7 @@ func newPipelineWithScorer(scorer leaderboardscoring.Scorer) *pipeline {
 		leaderboard: &memoryLeaderboard{scores: map[string]map[string]int64{}},
 		publisher:   &recordingPublisher{},
 	}
-	svc := leaderboardscoring.NewService(nil, p.leaderboard, p.publisher, processedTopic, leaderboardscoring.NewValidator(), scorer)
+	svc := leaderboardscoring.NewService(replayPersistence{}, p.leaderboard, p.publisher, processedTopic, leaderboardscoring.NewValidator(), scorer)
 	checker := &IdempotencyChecker{
 		store:  p.store,
 		config: Config{PrefixProcessedKey: "processed_events", PrefixLockKey: "lock"},
