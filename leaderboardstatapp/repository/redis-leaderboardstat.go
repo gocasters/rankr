@@ -35,15 +35,14 @@ func (r *RedisLeaderboardRepository) GetPublicLeaderboardPaginated(ctx context.C
 	start := (page - 1) * pageSize
 	stop := start + pageSize - 1
 
-	total, err := r.client.ZCard(ctx, cacheKey).Result()
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get leaderboard count: %w", err)
+	// Keep the daily refresh from replacing the leaderboard between reads.
+	pipe := r.client.TxPipeline()
+	count := pipe.ZCard(ctx, cacheKey)
+	rows := pipe.ZRevRangeWithScores(ctx, cacheKey, int64(start), int64(stop))
+	if _, err := pipe.Exec(ctx); err != nil {
+		return nil, 0, fmt.Errorf("read leaderboard snapshot: %w", err)
 	}
-
-	results, err := r.client.ZRevRangeWithScores(ctx, cacheKey, int64(start), int64(stop)).Result()
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get leaderboard range: %w", err)
-	}
+	results := rows.Val()
 
 	userScores := make([]leaderboardstat.UserScoreEntry, 0, len(results))
 	for _, result := range results {
@@ -77,7 +76,7 @@ func (r *RedisLeaderboardRepository) GetPublicLeaderboardPaginated(ctx context.C
 		})
 	}
 
-	return userScores, total, nil
+	return userScores, count.Val(), nil
 }
 
 func (r *RedisLeaderboardRepository) SetPublicLeaderboard(ctx context.Context, projectID types.ID, timeframe string, userScores map[int]float64, ttl time.Duration) error {
