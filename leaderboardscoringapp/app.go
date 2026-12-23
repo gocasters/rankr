@@ -132,6 +132,14 @@ func Setup(ctx context.Context, config Config) *Application {
 	}
 
 	handler := leaderboardHTTP.NewHandler(lbScoringService)
+	handler.PublicScoreRepos = config.ProjectAPI.PublicScoreRepos
+	if config.ProjectAPI.BaseURL != "" {
+		handler.Projects, err = project.NewHTTPClient(config.ProjectAPI.BaseURL, config.ProjectAPI.Timeout)
+		if err != nil {
+			log.Error("invalid project API configuration", slog.String("error", err.Error()))
+			panic(err)
+		}
+	}
 	leaderboardHttpServer := leaderboardHTTP.New(httpServer, handler)
 
 	// Initialize gRPC server

@@ -31,6 +31,9 @@ func (s Server) RegisterRoutes() {
 
 	v1 := router.Group("/v1")
 	v1.GET("/health-check", s.healthCheck)
+	if s.Handler.Projects != nil && len(s.Handler.PublicScoreRepos) > 0 {
+		v1.GET("/projects/:id/recent-scores", s.Handler.recentScores)
+	}
 
 	v1.POST("/score-events/:source_event_id/void", s.Handler.voidScoreEvent, role.RequireAdmin)
 }

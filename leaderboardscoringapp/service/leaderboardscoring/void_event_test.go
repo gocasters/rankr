@@ -32,6 +32,10 @@ type voidPersistenceStub struct {
 	updated   []string
 }
 
+func (p *voidPersistenceStub) RecentScores(context.Context, int64) ([]RecentScore, error) {
+	panic("unexpected RecentScores call")
+}
+
 func (p *voidPersistenceStub) AddProcessedScoreEvents(context.Context, []ProcessedScoreEvent) error {
 	return nil
 }
