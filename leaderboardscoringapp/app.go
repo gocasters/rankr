@@ -132,6 +132,7 @@ func Setup(ctx context.Context, config Config) *Application {
 	}
 
 	handler := leaderboardHTTP.NewHandler(lbScoringService)
+	handler.PublicScoreRepos = config.ProjectAPI.PublicScoreRepos
 	if config.ProjectAPI.BaseURL != "" {
 		handler.Projects, err = project.NewHTTPClient(config.ProjectAPI.BaseURL, config.ProjectAPI.Timeout)
 		if err != nil {

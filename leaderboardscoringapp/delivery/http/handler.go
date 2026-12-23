@@ -19,8 +19,9 @@ type LeaderboardScoring interface {
 }
 
 type Handler struct {
-	Projects       *project.HTTPClient
-	LeaderboardSVC LeaderboardScoring
+	PublicScoreRepos map[string]int64
+	Projects         *project.HTTPClient
+	LeaderboardSVC   LeaderboardScoring
 }
 
 func NewHandler(leaderboardSVC LeaderboardScoring) Handler {
@@ -32,6 +33,11 @@ func (h Handler) recentScores(c echo.Context) error {
 	if err != nil || id == uuid.Nil {
 		return echo.ErrBadRequest
 	}
+	// Project links are user-managed. Only publish explicitly approved score histories.
+	approvedID, ok := h.PublicScoreRepos[id.String()]
+	if !ok || approvedID <= 0 {
+		return echo.ErrNotFound
+	}
 	ctx := c.Request().Context()
 	// Resolve visibility here too: callers can reach this route without cmd/web.
 	repo, found, err := h.Projects.GetPublicProject(ctx, id)
@@ -42,8 +48,11 @@ func (h Handler) recentScores(c echo.Context) error {
 		return echo.ErrNotFound
 	}
 	repoID, err := strconv.ParseInt(repo.RepositoryID, 10, 64)
-	if err != nil || repoID <= 0 {
+	if err != nil || repoID <= 0 || strconv.FormatInt(repoID, 10) != repo.RepositoryID {
 		return echo.ErrBadGateway
+	}
+	if repo.Provider != "GITHUB" || repoID != approvedID {
+		return echo.ErrNotFound
 	}
 	events, err := h.LeaderboardSVC.RecentScores(ctx, repoID)
 	if err != nil {

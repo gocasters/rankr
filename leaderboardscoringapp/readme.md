@@ -147,10 +147,16 @@ The service exposes a basic HTTP API for health checks.
 resolves the public GitHub repository through the project service before
 reading scores. The response contains `repository_id` and up to ten events
 with `event_type`, `score` and `timestamp`, newest first. Voided scores and
-events from other repositories are excluded.
+events from other repositories are excluded. Each row is a score award.
+A source event that awards multiple scores can appear more than once.
 
-The route is disabled until `project_api.base_url` is configured. For a
-local demo with the project API from #399 running on port 8084, include
+The route requires both `project_api.base_url` and `public_score_repos`.
+Only list verified project UUIDs and numeric GitHub repository IDs whose
+score histories may be published. A project's own visibility setting alone
+does not authorize publication. Remove the entry and restart before changing
+visibility or ownership. The example uses a local fixture.
+
+For a local demo with the project API from #399 running on port 8084, include
 `/v1/projects/public/:id` in that service's `http_server.public_paths`.
 Use a different HTTP port from leaderboardstat when running both locally.
 
@@ -162,6 +168,8 @@ http_server:
 project_api:
   base_url: "http://127.0.0.1:8084"
   timeout: 5s
+  public_score_repos:
+    "9a0a1c5c-38c2-4717-b250-54515830b35f": 5001
 ```
 
 To run the query test, set `RANKR_TEST_POSTGRES` to a test PostgreSQL
