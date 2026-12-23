@@ -26,8 +26,8 @@ func TestWebFont(t *testing.T) {
 		!bytes.HasPrefix(response.Body.Bytes(), []byte("wOF2")) {
 		t.Fatalf("expected a public WOFF2 font, got %d %s", response.Code, response.Header().Get("Content-Type"))
 	}
-	if response.Header().Get("Cache-Control") == "" {
-		t.Error("versioned font should be cacheable")
+	if got := response.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+		t.Errorf("unexpected font caching policy %q", got)
 	}
 	license := httptest.NewRecorder()
 	router.ServeHTTP(license, httptest.NewRequest(http.MethodGet, "/assets/vazirmatn-OFL.txt", nil))
@@ -38,7 +38,11 @@ func TestWebFont(t *testing.T) {
 	if err := renderLeaderboard(&page, leaderboardView{Preview: true}); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{path, "@font-face", "Vazirmatn", "font-display: swap"} {
+	for _, expected := range []string{
+		`rel="preload" href="` + path + `" as="font"`,
+		"@font-face", `src: url("` + path + `")`, "font-display: swap",
+		"font-family: Vazirmatn, Tahoma, sans-serif",
+	} {
 		if !bytes.Contains(page.Bytes(), []byte(expected)) {
 			t.Errorf("missing font declaration %q", expected)
 		}

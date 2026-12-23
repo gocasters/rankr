@@ -44,7 +44,7 @@ Templates are embedded in the binary. Restart the web process after editing them
 The RTL templates use the variable [Vazirmatn 33.003](https://github.com/rastikerdar/vazirmatn/tree/v33.003)
 font, bundled with the server under the [SIL Open Font License](fonts/OFL.txt).
 The browser caches the local WOFF2 file by version. Change the filename
-and the template preload URL when upgrading it.
+and update both the template preload URL and the `@font-face` source when upgrading it.
 
 ## API-backed leaderboard
 
