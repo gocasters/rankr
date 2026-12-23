@@ -64,10 +64,10 @@ func registerScoring(router *echo.Echo, cfg Config) error {
 		return fmt.Errorf("web: scoring_api requires an absolute HTTP(S) URL and positive timeout")
 	}
 	labels := map[string]string{
-		"pull_request_opened": "ایجاد پول‌ریکوئست", "pull_request_closed": "بستن پول‌ریکوئست",
-		"pull_request_review": "بررسی پول‌ریکوئست", "issue_opened": "ثبت ایشو",
+		"pull_request_opened": "ایجاد پول\u200cریکوئست", "pull_request_closed": "بستن پول\u200cریکوئست",
+		"pull_request_review": "بررسی پول\u200cریکوئست", "issue_opened": "ثبت ایشو",
 		"issue_closed": "بستن ایشو", "issue_comment": "نظر روی ایشو", "commit_push": "ارسال کامیت",
-		"merged_pull_request": "پول‌ریکوئست ادغام‌شده", "merged_review": "بررسی پول‌ریکوئست ادغام‌شده",
+		"merged_pull_request": "پول\u200cریکوئست ادغام\u200cشده", "merged_review": "بررسی پول\u200cریکوئست ادغام\u200cشده",
 	}
 	funcs := template.FuncMap{
 		"event": func(key string) string {

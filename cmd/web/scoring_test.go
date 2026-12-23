@@ -37,7 +37,7 @@ func TestScoringPage(t *testing.T) {
 					t.Errorf("unexpected request %s", r.URL)
 				}
 				if tt.body == "" {
-					http.Error(w, "internal details", 503)
+					http.Error(w, "internal details", http.StatusServiceUnavailable)
 					return
 				}
 				_, _ = w.Write([]byte(tt.body))
@@ -67,6 +67,7 @@ func TestScoringPage(t *testing.T) {
 					if tt.name == "v1" {
 						require.Contains(t, html, ">v1<")
 						require.Contains(t, html, "۲۷")
+						require.Contains(t, html, "پول\u200cریکوئست ادغام\u200cشده")
 					} else {
 						require.Contains(t, html, ">legacy<")
 						require.Contains(t, html, "ثبت ایشو")
