@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
@@ -11,6 +12,42 @@ import (
 
 	"github.com/gocasters/rankr/pkg/httpserver"
 )
+
+func TestWebFont(t *testing.T) {
+	const path = "/assets/vazirmatn-33.003.woff2"
+	server, err := newServer(httpserver.Config{Port: 8085})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := server.GetRouter()
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "font/woff2" ||
+		!bytes.HasPrefix(response.Body.Bytes(), []byte("wOF2")) {
+		t.Fatalf("expected a public WOFF2 font, got %d %s", response.Code, response.Header().Get("Content-Type"))
+	}
+	if got := response.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+		t.Errorf("unexpected font caching policy %q", got)
+	}
+	license := httptest.NewRecorder()
+	router.ServeHTTP(license, httptest.NewRequest(http.MethodGet, "/assets/vazirmatn-OFL.txt", nil))
+	if license.Code != http.StatusOK || !bytes.Contains(license.Body.Bytes(), []byte("SIL OPEN FONT LICENSE")) {
+		t.Error("embedded font license is unavailable")
+	}
+	var page bytes.Buffer
+	if err := renderLeaderboard(&page, leaderboardView{Preview: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{
+		`rel="preload" href="` + path + `" as="font"`,
+		"@font-face", `src: url("` + path + `")`, "font-display: swap",
+		"font-family: Vazirmatn, Tahoma, sans-serif",
+	} {
+		if !bytes.Contains(page.Bytes(), []byte(expected)) {
+			t.Errorf("missing font declaration %q", expected)
+		}
+	}
+}
 
 func TestHealthCheck(t *testing.T) {
 	server, err := newServer(httpserver.Config{
