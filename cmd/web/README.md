@@ -93,6 +93,21 @@ WEB__WEB__ENABLED=true WEB__HTTP_SERVER__PORT=8086 go run ./cmd/web serve
 
 The health endpoint then uses port 8086.
 
+## Scoring method (#244)
+
+To try `/scoring`, run leaderboardscoring with `/v1/scoring/rules` included in
+its HTTP `public_paths` on the internal network. Point web at that service.
+For example, with scoring on port 8087, run in Git Bash:
+
+```bash
+WEB__WEB__ENABLED=true WEB__WEB__SCORING_PAGE=true \
+  WEB__SCORING_API__BASE_URL=http://127.0.0.1:8087 WEB__SCORING_API__TIMEOUT=3s go run ./cmd/web serve
+```
+
+`web.scoring_page` defaults to false. Each request reads the active engine's
+version and weights. If scoring is unavailable, the page returns 502 with
+a retry link. This flag does not change the scorer.
+
 ## Checks
 
 ```bash

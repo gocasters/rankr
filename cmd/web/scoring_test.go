@@ -54,7 +54,7 @@ func TestScoringPage(t *testing.T) {
 				rec := httptest.NewRecorder()
 				req := httptest.NewRequest("GET", "/scoring", nil)
 				if tt.status == 404 {
-					// Observe the missing route past auth, as in TestPublicLeaderboard.
+					// Observe the missing route past auth, as in TestServeLeaderboardRoute.
 					req.Header.Set("X-User-Info", base64.StdEncoding.EncodeToString([]byte(`{"id":42}`)))
 				}
 				s.GetRouter().ServeHTTP(rec, req)
