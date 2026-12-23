@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
@@ -11,6 +12,33 @@ import (
 
 	"github.com/gocasters/rankr/pkg/httpserver"
 )
+
+func TestWebFont(t *testing.T) {
+	const path = "/assets/vazirmatn-33.003.woff2"
+	server, err := newServer(httpserver.Config{Port: 8085})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := server.GetRouter()
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "font/woff2" ||
+		!bytes.HasPrefix(response.Body.Bytes(), []byte("wOF2")) {
+		t.Fatalf("expected a public WOFF2 font, got %d %s", response.Code, response.Header().Get("Content-Type"))
+	}
+	if response.Header().Get("Cache-Control") == "" {
+		t.Error("versioned font should be cacheable")
+	}
+	var page bytes.Buffer
+	if err := renderLeaderboard(&page, leaderboardView{Preview: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{path, "@font-face", "Vazirmatn", "font-display: swap"} {
+		if !bytes.Contains(page.Bytes(), []byte(expected)) {
+			t.Errorf("missing font declaration %q", expected)
+		}
+	}
+}
 
 func TestHealthCheck(t *testing.T) {
 	server, err := newServer(httpserver.Config{
