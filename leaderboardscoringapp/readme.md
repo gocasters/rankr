@@ -141,6 +141,33 @@ The service exposes a basic HTTP API for health checks.
 |:-------|:-------------------|:----------------------------------|
 | `GET`  | `/v1/health-check` | Checks the health of the service. |
 
+### Recent project scores (#239)
+
+`GET /v1/projects/:id/recent-scores` accepts the Rankr project UUID. It
+resolves the public GitHub repository through the project service before
+reading scores. The response contains `repository_id` and up to ten events
+with `event_type`, `score` and `timestamp`, newest first. Voided scores and
+events from other repositories are excluded.
+
+The route is disabled until `project_api.base_url` is configured. For a
+local demo with the project API from #399 running on port 8084, include
+`/v1/projects/public/:id` in that service's `http_server.public_paths`.
+Use a different HTTP port from leaderboardstat when running both locally.
+
+```yaml
+http_server:
+  host: "127.0.0.1"
+  port: 8087
+  public_paths: ["/v1/projects/:id/recent-scores"]
+project_api:
+  base_url: "http://127.0.0.1:8084"
+  timeout: 5s
+```
+
+To run the query test, set `RANKR_TEST_POSTGRES` to a test PostgreSQL
+connection URL and run `go test -run '^TestRecentScores$' ./leaderboardscoringapp/repository/database`
+from the repository root. The test uses temporary tables.
+
 ## 5. gRPC API
 
 The primary way to query leaderboard data is through the gRPC API. You can interact with this API using a tool like [

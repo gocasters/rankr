@@ -47,4 +47,8 @@ type Config struct {
 	// Database migration
 	PathOfMigration string            `koanf:"path_of_migration"`
 	ProjectClient   grpc.ClientConfig `koanf:"project_rpc_client"`
+	ProjectAPI      struct {
+		BaseURL string        `koanf:"base_url"`
+		Timeout time.Duration `koanf:"timeout"`
+	} `koanf:"project_api"`
 }
