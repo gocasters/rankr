@@ -37,23 +37,27 @@ func TestRecentProjectScoresDisabledByDefault(t *testing.T) {
 func TestRecentProjectScores(t *testing.T) {
 	const id = "9a0a1c5c-38c2-4717-b250-54515830b35f"
 	for _, tt := range []struct {
-		name, id         string
+		name, id, repo   string
 		upstream, status int
 		wantRepo         int64
 	}{
-		{"public", id, 200, 200, 5001},
-		{"invalid", "bad", 0, 400, 0},
-		{"private", id, 404, 404, 0},
-		{"unavailable", id, 500, 502, 0},
+		{"public", id, "5001", 200, 200, 5001},
+		{"invalid", "bad", "", 0, 400, 0},
+		{"private", id, "", 404, 404, 0},
+		{"unavailable", id, "", 500, 502, 0},
+		{"another project claims same repo", "9a0a1c5c-38c2-4717-b250-54515830b35e", "5001", 200, 404, 0},
+		{"approved project relinked", id, "5002", 200, 404, 0},
+		{"leading zero", id, "05001", 200, 502, 0},
+		{"explicit sign", id, "+5001", 200, 502, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/v1/projects/public/"+id || tt.upstream == 0 {
+				if r.URL.Path != "/v1/projects/public/"+tt.id || tt.upstream == 0 {
 					t.Errorf("unexpected lookup %s", r.URL)
 					return
 				}
 				w.WriteHeader(tt.upstream)
-				_, _ = fmt.Fprint(w, `{"repository_id":"5001"}`)
+				_, _ = fmt.Fprintf(w, `{"repository_id":%q,"provider":"GITHUB"}`, tt.repo)
 			}))
 			defer api.Close()
 			svc := &recentStub{}
@@ -61,6 +65,7 @@ func TestRecentProjectScores(t *testing.T) {
 			projects, err := project.NewHTTPClient(api.URL, time.Second)
 			require.NoError(t, err)
 			h.Projects = projects
+			h.PublicScoreRepos = map[string]int64{id: 5001}
 			srv, err := httpserver.New(httpserver.Config{Port: 8082, PublicPaths: []string{"/v1/projects/:id/recent-scores"}})
 			require.NoError(t, err)
 			New(srv, h).RegisterRoutes()
