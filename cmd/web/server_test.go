@@ -29,6 +29,11 @@ func TestWebFont(t *testing.T) {
 	if response.Header().Get("Cache-Control") == "" {
 		t.Error("versioned font should be cacheable")
 	}
+	license := httptest.NewRecorder()
+	router.ServeHTTP(license, httptest.NewRequest(http.MethodGet, "/assets/vazirmatn-OFL.txt", nil))
+	if license.Code != http.StatusOK || !bytes.Contains(license.Body.Bytes(), []byte("SIL OPEN FONT LICENSE")) {
+		t.Error("embedded font license is unavailable")
+	}
 	var page bytes.Buffer
 	if err := renderLeaderboard(&page, leaderboardView{Preview: true}); err != nil {
 		t.Fatal(err)
