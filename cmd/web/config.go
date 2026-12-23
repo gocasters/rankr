@@ -12,9 +12,15 @@ type Config struct {
 	HTTPServer httpserver.Config `koanf:"http_server"`
 
 	Web struct {
+		ScoringPage bool  `koanf:"scoring_page"`
 		Enabled     *bool `koanf:"enabled"`
 		Leaderboard bool  `koanf:"leaderboard"`
 	} `koanf:"web"`
+
+	ScoringAPI struct {
+		BaseURL string        `koanf:"base_url"`
+		Timeout time.Duration `koanf:"timeout"`
+	} `koanf:"scoring_api"`
 
 	LeaderboardAPI struct {
 		BaseURL string        `koanf:"base_url"`

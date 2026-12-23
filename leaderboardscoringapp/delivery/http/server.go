@@ -30,6 +30,7 @@ func (s Server) RegisterRoutes() {
 	router := s.HTTPServer.GetRouter()
 
 	v1 := router.Group("/v1")
+	v1.GET("/scoring/rules", s.Handler.activeRules)
 	v1.GET("/health-check", s.healthCheck)
 
 	v1.POST("/score-events/:source_event_id/void", s.Handler.voidScoreEvent, role.RequireAdmin)

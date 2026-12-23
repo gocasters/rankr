@@ -12,6 +12,7 @@ import (
 
 type LeaderboardScoring interface {
 	VoidEvent(ctx context.Context, req leaderboardscoring.VoidScoreEventRequest) error
+	ActiveRules() (leaderboardscoring.PublicRules, bool)
 }
 
 type Handler struct {
@@ -24,6 +25,15 @@ func NewHandler(leaderboardSVC LeaderboardScoring) Handler {
 
 func (h Handler) HealthCheck(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h Handler) activeRules(c echo.Context) error {
+	rules, ok := h.LeaderboardSVC.ActiveRules()
+	if !ok {
+		return echo.ErrServiceUnavailable
+	}
+	c.Response().Header().Set("Cache-Control", "no-store")
+	return c.JSON(http.StatusOK, rules)
 }
 
 type voidScoreEventRequest struct {
