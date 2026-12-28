@@ -30,6 +30,7 @@ func (s Server) RegisterRoutes() {
 	router := s.HTTPServer.GetRouter()
 
 	v1 := router.Group("/v1")
+	v1.GET("/scoring/rules", s.Handler.activeRules)
 	v1.GET("/health-check", s.healthCheck)
 	if s.Handler.Projects != nil && len(s.Handler.PublicScoreRepos) > 0 {
 		v1.GET("/projects/:id/recent-scores", s.Handler.recentScores)

@@ -61,6 +61,9 @@ func newRootCommand(startServer func(context.Context, *httpserver.Server) error)
 				leaderboardEnabled = *leaderboard
 			}
 
+			if cfg.Web.ScoringPage {
+				cfg.HTTPServer.PublicPaths = append(cfg.HTTPServer.PublicPaths, scoringPath)
+			}
 			if *preview {
 				cfg.HTTPServer.PublicPaths = append(
 					cfg.HTTPServer.PublicPaths, "/preview",
@@ -87,6 +90,11 @@ func newRootCommand(startServer func(context.Context, *httpserver.Server) error)
 				return err
 			}
 
+			if cfg.Web.ScoringPage {
+				if err := registerScoring(server.GetRouter(), cfg); err != nil {
+					return err
+				}
+			}
 			registerLeaderboardPreview(server.GetRouter(), *preview)
 			registerLeaderboard(
 				server.GetRouter(), client, leaderboardEnabled,
