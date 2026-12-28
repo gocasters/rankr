@@ -8,6 +8,7 @@ import (
 	"github.com/gocasters/rankr/leaderboardscoringapp/delivery/consumer/rawevent"
 	"github.com/gocasters/rankr/leaderboardscoringapp/delivery/scheduler"
 	postgrerepository "github.com/gocasters/rankr/leaderboardscoringapp/repository/database"
+	"github.com/gocasters/rankr/leaderboardscoringapp/service/leaderboardscoring"
 	"github.com/gocasters/rankr/pkg/database"
 	"github.com/gocasters/rankr/pkg/grpc"
 	"github.com/gocasters/rankr/pkg/httpserver"
@@ -37,6 +38,8 @@ type Config struct {
 	RawEventConsumer rawevent.Config               `koanf:"raw_event_consumer"`
 	BatchProcessor   batchprocessor.Config         `koanf:"batch_processor"`
 	DatabaseRetry    postgrerepository.RetryConfig `koanf:"database_retry"`
+
+	Scoring leaderboardscoring.ScoringConfig `koanf:"scoring"`
 
 	// Topics
 	StreamNameRawEvents string `koanf:"stream_name_raw_events"`

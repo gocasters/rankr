@@ -32,15 +32,23 @@ func (m *memoryReviewStore) AddPendingReview(_ context.Context, prID uint64, rev
 	return m.err
 }
 
-func (m *memoryReviewStore) TakePendingReviews(_ context.Context, prID uint64) ([]PendingReview, error) {
-	reviews := m.pending[prID]
-	delete(m.pending, prID)
-	return reviews, m.err
+func (m *memoryReviewStore) ListPendingReviews(_ context.Context, prID uint64) ([]PendingReview, error) {
+	return slices.Clone(m.pending[prID]), m.err
 }
 
-func (m *memoryReviewStore) IncrementDailyReviews(_ context.Context, reviewerID uint64, day string) (int64, error) {
-	m.daily[day+":"+strconv.FormatUint(reviewerID, 10)]++
-	return m.daily[day+":"+strconv.FormatUint(reviewerID, 10)], nil
+func (m *memoryReviewStore) ClearPendingReviews(_ context.Context, prID uint64) error {
+	delete(m.pending, prID)
+	return m.err
+}
+
+func (m *memoryReviewStore) CountDailyReview(_ context.Context, reviewerID, prID uint64, day string) (int64, error) {
+	dayKey := day + ":" + strconv.FormatUint(reviewerID, 10)
+	prKey := dayKey + ":" + strconv.FormatUint(prID, 10)
+	if _, counted := m.daily[prKey]; !counted {
+		m.daily[dayKey]++
+		m.daily[prKey] = m.daily[dayKey]
+	}
+	return m.daily[prKey], nil
 }
 
 func newScorer(err error) Scorer {

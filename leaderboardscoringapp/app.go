@@ -112,6 +112,13 @@ func Setup(ctx context.Context, config Config) *Application {
 	leaderboard := redisrepository.NewRedisLeaderboardRepository(redisAdapter.Client())
 	lbScoringValidator := leaderboardscoring.NewValidator()
 
+	scorer, err := leaderboardscoring.NewScorer(config.Scoring, redisrepository.NewRedisReviewStore(redisAdapter.Client()))
+	if err != nil {
+		log.Error("failed to initialize scorer",
+			slog.String("error", err.Error()))
+		panic(err)
+	}
+
 	// Initialize leaderboard scoring service
 	lbScoringService := leaderboardscoring.NewService(
 		persistence,
@@ -119,7 +126,7 @@ func Setup(ctx context.Context, config Config) *Application {
 		natsAdapter,
 		topicsname.TopicProcessedScoreEvents,
 		lbScoringValidator,
-		leaderboardscoring.NewLegacyScorer(),
+		scorer,
 	)
 	log.Info("leaderboard scoring service initialized")
 

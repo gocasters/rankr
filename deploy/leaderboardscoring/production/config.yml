@@ -80,6 +80,10 @@ raw_event_consumer:
   prefix_processed_key: "processed_events"
   prefix_lock_key: "lock"
 
+scoring:
+  v1: "off" # off | shadow | on
+  excluded_account_ids: "" # comma-separated GitHub account IDs
+
 database_retry:
   max_retries: 3
   retry_delay: 100ms
