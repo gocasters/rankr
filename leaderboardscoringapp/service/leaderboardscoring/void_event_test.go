@@ -22,6 +22,7 @@ func TestMain(m *testing.M) {
 
 type voidPersistenceStub struct {
 	voided    bool
+	voidedErr error
 	events    []ProcessedScoreEvent
 	listErr   error
 	createErr error
@@ -44,7 +45,7 @@ func (p *voidPersistenceStub) ListProcessedScoreEventsBySourceEventId(_ context.
 }
 func (p *voidPersistenceStub) IsVoided(_ context.Context, id string) (bool, error) {
 	p.checkedID = id
-	return p.voided, nil
+	return p.voided, p.voidedErr
 }
 func (p *voidPersistenceStub) CreateScoreEventVoid(_ context.Context, v ScoreEventVoid) error {
 	p.created = append(p.created, v)
