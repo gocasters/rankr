@@ -34,6 +34,25 @@ func NewPostgresSQLRepository(db *database.Database, config RetryConfig) leaderb
 	}
 }
 
+func (db PostgreSQLRepository) RecentScores(ctx context.Context, repoID int64) ([]leaderboardscoring.RecentScore, error) {
+	const query = `
+		SELECT event_type, score_delta, event_timestamp
+		FROM processed_score_events e
+		WHERE repo_id = $1
+		  AND NOT EXISTS (SELECT 1 FROM score_event_voids v WHERE v.source_event_id = e.source_event_id)
+		ORDER BY event_timestamp DESC, id DESC
+		LIMIT 10`
+	rows, err := db.postgreSQL.Pool.Query(ctx, query, repoID)
+	if err != nil {
+		return nil, fmt.Errorf("query recent scores: %w", err)
+	}
+	events, err := pgx.CollectRows(rows, pgx.RowToStructByPos[leaderboardscoring.RecentScore])
+	if err != nil {
+		return nil, fmt.Errorf("read recent scores: %w", err)
+	}
+	return events, nil
+}
+
 func (db PostgreSQLRepository) AddProcessedScoreEvents(ctx context.Context, events []leaderboardscoring.ProcessedScoreEvent) error {
 	if len(events) == 0 {
 		return nil

@@ -22,6 +22,7 @@ const (
 
 // EventPersistence = database layer
 type EventPersistence interface {
+	RecentScores(ctx context.Context, repoID int64) ([]RecentScore, error)
 	AddProcessedScoreEvents(ctx context.Context, events []ProcessedScoreEvent) error
 	GetVCSUserScoreBreakdown(ctx context.Context, userID string) (ScoreBreakdown, error)
 	ListProcessedScoreEventsBySourceEventId(ctx context.Context, sourceEventID string) ([]ProcessedScoreEvent, error)
@@ -70,6 +71,19 @@ func NewService(
 		validator:           validator,
 		scorer:              scorer,
 	}
+}
+
+type RecentScore struct {
+	EventType string    `json:"event_type"`
+	Score     int64     `json:"score"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+func (s *Service) RecentScores(ctx context.Context, repoID int64) ([]RecentScore, error) {
+	if repoID <= 0 {
+		return nil, ErrInvalidArguments
+	}
+	return s.eventPersistence.RecentScores(ctx, repoID)
 }
 
 func (s *Service) ProcessScoreEvent(ctx context.Context, req *EventRequest) error {
